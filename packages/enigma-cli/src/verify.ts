@@ -2540,6 +2540,8 @@ export function runVerifyHook(payload?: string): number {
         return 0;
     }
     const session = String(raw.session_id || raw.prompt_id || cwd);
+    // A new turn starts the language budget over, whichever check ends up deciding this stop.
+    if (raw.stop_hook_active !== true && stateValue(`language-round:${session}`)) setStateValue(`language-round:${session}`, "0");
     // THE REPLY IS MEASURED ON EVERY TURN AND REPORTED ON ALMOST NONE, which are two concerns that
     // were tangled into one. The FEEDBACK belongs behind every substantive check - a turn that left
     // work unfinished must hear about the work, not about a table - but the RECORD is the whole
@@ -2587,16 +2589,14 @@ export function runVerifyHook(payload?: string): number {
         // unfinished) and would end there, leaving the actual problem - the work it stopped short
         // of - unexamined. Planning is exempt, since a plan is meant to be approved before it runs.
         const question = raw.permission_mode === "plan" ? "" : asksToContinue(message);
-        if (question) {
-            const asked: VerifyGap = { kind: "stop-short", detail: question };
-            if (!mayBlock(issueKey(session, [asked]), session)) return 0;
+        // A spent budget skips THIS check only: returning there skipped every check after it too,
+        // the reply-language one included.
+        if (question && mayBlock(issueKey(session, [{ kind: "stop-short", detail: question }]), session)) {
             hookSink(`${stopShortMessage(question)}\n`);
             return 2;
         }
         const handedBack = raw.permission_mode === "plan" ? "" : handsBackWork(message);
-        if (handedBack) {
-            const handed: VerifyGap = { kind: "stop-short", detail: handedBack };
-            if (!mayBlock(issueKey(session, [handed]), session)) return 0;
+        if (handedBack && mayBlock(issueKey(session, [{ kind: "stop-short", detail: handedBack }]), session)) {
             hookSink(`${handBackMessage(handedBack)}\n`);
             return 2;
         }

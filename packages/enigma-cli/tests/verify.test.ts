@@ -1374,6 +1374,11 @@ test("the language check holds for every turn of a long session, and lets a stub
     expect(runVerifyHook(payload(dir, english, again))).toBe(2);
     expect(runVerifyHook(payload(dir, english, { ...again, stop_hook_active: true }))).toBe(2);
     expect(runVerifyHook(payload(dir, english, { ...again, stop_hook_active: true }))).toBe(0);
+    // A spent budget on an earlier check skips that check only, never the language one after it.
+    const asks = "The voice agent is still running its checks and the publish has not finished. Do you want me to keep going with the rest?";
+    const spent = { session_id: "lang-spent", transcript_path: tx };
+    for (let turn = 0; turn < 2; turn++) expect(runVerifyHook(payload(dir, asks, spent))).toBe(2);
+    expect(runVerifyHook(payload(dir, asks, spent))).toBe(2);
 });
 
 test("a clipped value the fixer declines still reaches the model", () => {
