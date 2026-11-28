@@ -336,21 +336,7 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
-      # @enigmax/vega is the optional Vega agent (reverse engineering): asset-only, fetched on demand
-      # when the user enables it; enigma installs the REA engine it pins separately. Same version
-      # guard as the agents above.
-      - name: Determine if vega agent version is new
-        id: vegaver
-        run: |
-          RV="$(node -p "require('./packages/vega/package.json').version")"
-          if npm view "@enigmax/vega@$RV" version >/dev/null 2>&1; then
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-            echo "@enigmax/vega@$RV already published; skipping."
-          else
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Publish vega agent
-        if: steps.vegaver.outputs.publish == 'true'
-        run: bash scripts/npm-publish.sh @enigmax/vega packages/vega
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      # @enigmax/vega is deliberately NOT published to npm either. Reverse-engineering tooling is
+      # dual-use under npm's content policy, which a bypass-2FA CI token may not publish directly,
+      # and the account was already suspended once over Helio. It ships only as a GitHub release
+      # asset (the "Pack release assets" step); packs.ts installs it from there first.

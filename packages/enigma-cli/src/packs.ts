@@ -105,6 +105,9 @@ export const PACKS: PackDef[] = [
         pkg: "@enigmax/vega",
         description: "Reverse engineering on REA (Reverse Engineer Anything): one MCP server and skill to reverse native binaries, Electron/JavaScript apps, .NET, Android, firmware, websites and captures - every claim backed by the evidence it came from. Runs in an isolated agent context.",
         tags: ["reverse-engineering", "binaries", "security", "mcp"],
+        // Reverse-engineering tooling is dual-use under npm's content policy, the class whose
+        // scanning suspended the publishing account over Helio; it ships as a release asset only.
+        releaseOnly: true,
         homepage: "https://github.com/morluto/rea",
         engine: { bin: "rea", clients: { claude: "claude_code", codex: "codex", opencode: "opencode", kimi: "kimi" } },
         // A Ghidra analysis of a large binary runs for many minutes without output, longer than
