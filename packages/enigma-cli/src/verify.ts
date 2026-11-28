@@ -2407,6 +2407,25 @@ function auditRound(session: string, work: string, continuing: boolean): number 
     return rounds + 1;
 }
 
+/** Rewrites asked for within one turn before a still-English reply is let through. */
+const MAX_LANGUAGE_ROUNDS = 2;
+
+/**
+ * Whether this English reply may be sent back for a rewrite. Counted per TURN (`continuing` is
+ * the Stop payload's stop_hook_active), never per session: the session-wide issue budget let
+ * two rewrites through and then passed every later reply, and a long session that relays
+ * background agents ends dozens of turns - measured, 38 English turn ends in one day of Spanish
+ * sessions, all past that budget. A rewrite that is still English is asked for once more, then
+ * let through, so a turn cannot loop.
+ */
+function languageRound(session: string, continuing: boolean): boolean {
+    const key = `language-round:${session}`;
+    const rounds = continuing ? Number(stateValue(key)) || 0 : 0;
+    if (rounds >= MAX_LANGUAGE_ROUNDS) return false;
+    setStateValue(key, String(rounds + 1));
+    return true;
+}
+
 /**
  * Whether done claims are audited. ENIGMA_SELF_AUDIT=0 turns it off for one process without
  * touching the config - a headless run, or a test suite whose subject is another check.
@@ -2586,7 +2605,7 @@ export function runVerifyHook(payload?: string): number {
         // own budget channel, keyed by the language, so a rewrite that is still English is told
         // once more and then let through rather than looping.
         const drift = typeof raw.transcript_path === "string" ? replyLanguageMismatch(lastHumanPrompts(raw.transcript_path, 10), message) : null;
-        if (drift && mayBlock(`language:${session}:${drift.user}`, session, "language")) {
+        if (drift && languageRound(session, raw.stop_hook_active === true)) {
             hookSink(`${languageMessage(drift)}\n`);
             return 2;
         }

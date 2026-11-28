@@ -1362,6 +1362,20 @@ test("a reply that drifts into English while the user writes Spanish denies the 
     expect(runVerifyHook(payload(dir, english, { session_id: "lang-3", transcript_path: englishUser }))).toBe(0);
 });
 
+test("the language check holds for every turn of a long session, and lets a stubborn rewrite through", () => {
+    // Measured: a session relaying background agents ends dozens of turns, and a session-wide budget
+    // passed every English reply after the second one.
+    const tx = transcriptOf([{ type: "user", origin: { kind: "human" }, message: { role: "user", content: [{ type: "text", text: "dime cómo van los agentes y qué falta por subir" }] } }]);
+    const dir = repoWith();
+    const english = "The voice agent is still running its checks, and the publish has not finished yet. Nothing else is waiting on you right now.";
+    for (let turn = 0; turn < 15; turn++) expect(runVerifyHook(payload(dir, english, { session_id: "lang-long", transcript_path: tx }))).toBe(2);
+    // Within one turn: the first rewrite that is still English is asked for once more, then let through.
+    const again = { session_id: "lang-loop", transcript_path: tx };
+    expect(runVerifyHook(payload(dir, english, again))).toBe(2);
+    expect(runVerifyHook(payload(dir, english, { ...again, stop_hook_active: true }))).toBe(2);
+    expect(runVerifyHook(payload(dir, english, { ...again, stop_hook_active: true }))).toBe(0);
+});
+
 test("a clipped value the fixer declines still reaches the model", () => {
     // A fallback expression, a call, a component that may not forward the attribute: the fixer
     // declines all of them in the hook, so the sweep is where they land. Declining is safe;
