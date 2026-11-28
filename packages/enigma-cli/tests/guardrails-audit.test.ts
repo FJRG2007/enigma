@@ -133,7 +133,7 @@ matrix("sec-open-redirect-from-input", true, [
 ]);
 
 matrix("sec-open-redirect-from-input", false, [
-    { name: "a snippet inside a template literal (measured FP: ByteHide)", file: "src/views/Overview.tsx", code: "const snippet = `res.redirect(req.query.next);`;" },
+    { name: "a snippet inside a template literal (measured FP: Work)", file: "src/views/Overview.tsx", code: "const snippet = `res.redirect(req.query.next);`;" },
     { name: "validated by a helper", file: "src/routes/auth.ts", code: "res.redirect(safeRedirect(req.query.next));" },
     { name: "checked on a line between the read and the redirect", file: "app/api/cb/route.ts", code: "const next = searchParams.get(\"next\");\nif (!ALLOWED.has(next)) return deny();\nreturn NextResponse.redirect(new URL(next, request.url));" },
 ]);
@@ -197,14 +197,14 @@ matrix("sec-untrusted-file-inline", false, [
 // --- sec-path-join-from-input ----------------------------------------------------------
 
 matrix("sec-path-join-from-input", true, [
-    { name: "route params joined into a served path (measured: dymo-cdn)", file: "src/routes/provider/main.ts", code: "router.get(\"/:location/:file(*)\", (req, res) => {\n    const { location, file } = req.params;\n    return res.sendFile(path.join(baseDir, location, file));\n});" },
+    { name: "route params joined into a served path (measured: a CDN service)", file: "src/routes/provider/main.ts", code: "router.get(\"/:location/:file(*)\", (req, res) => {\n    const { location, file } = req.params;\n    return res.sendFile(path.join(baseDir, location, file));\n});" },
     { name: "a query value joined directly", file: "src/routes/files.ts", code: "const full = path.join(ROOT, req.query.name);" },
     { name: "python os.path.join on args", file: "app/files.py", code: "full = os.path.join(BASE, request.args[\"name\"])" },
 ]);
 
 matrix("sec-path-join-from-input", false, [
     { name: "contained with path.relative", file: "src/routes/files.ts", code: "const full = path.resolve(ROOT, req.query.name);\nif (path.relative(ROOT, full).startsWith(\"..\")) throw new Error();" },
-    { name: "names refused when they carry .. (measured FP: dymo-cdn releases)", file: "src/routes/releases.ts", code: "const { file } = req.params;\nif (file.includes(\"..\") || file.includes(\"/\")) return res.status(400).end();\nconst dest = path.join(dir, file);" },
+    { name: "names refused when they carry .. (measured FP: a CDN service releases)", file: "src/routes/releases.ts", code: "const { file } = req.params;\nif (file.includes(\"..\") || file.includes(\"/\")) return res.status(400).end();\nconst dest = path.join(dir, file);" },
     { name: "resolveInside from @enigmax/utils", file: "src/routes/files.ts", code: "const { name } = req.params;\nconst full = resolveInside(ROOT, name);" },
     { name: "sendFile with a root", file: "src/routes/files.ts", code: "const { name } = req.params;\nres.sendFile(path.join(\"public\", name), { root: ROOT });" },
 ]);

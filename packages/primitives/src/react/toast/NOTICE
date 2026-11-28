@@ -1,6 +1,6 @@
 The files in this directory are vendored, not written here.
 
-They are the toast component from TPEOficial/dymo-saas
+They are the toast component from a private project by the same author
 (src/components/internal/toast), itself derived from Sonner
 (https://github.com/emilkowalski/sonner, MIT, Emil Kowalski), and they are kept
 as close to verbatim as a library can keep them so the toast looks the same

@@ -715,7 +715,7 @@ file, where someone editing the classes will actually read it.
 
 ## toast
 
-**Vendored, not written here.** `src/react/toast/` is the toast from dymo-saas (itself a
+**Vendored, not written here.** `src/react/toast/` is the toast from a sibling product (itself a
 Sonner derivative), kept as close to verbatim as a library can keep it, with its NOTICE
 beside it. The reason is not laziness: a second toast that merely resembled the first would
 be a different thing on every screen these projects put in front of somebody, and "looks

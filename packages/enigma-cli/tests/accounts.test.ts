@@ -116,7 +116,7 @@ test("the default account cannot take a provider override", () => {
     expect(() => accounts.setAccountProvider("claude", "default", { baseUrl: "https://api.minimax.io/anthropic" })).toThrow();
 });
 
-// A name in the command slot launches its account (`enigma bytehide`), and a command always
+// A name in the command slot launches its account (`enigma work`), and a command always
 // wins the slot - so an account or profile named like a command would be unreachable.
 test("an account or profile cannot take a command's name", () => {
     for (const name of ["update", "Update", "claude", "codex", "helio", "gate", "branches", "default"]) {
