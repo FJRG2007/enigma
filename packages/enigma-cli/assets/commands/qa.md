@@ -62,7 +62,7 @@ Pick the two or three things a real user does most in this surface and count wha
 
 ### 3. States
 
-Every async surface owes four states, and the ones nobody builds are where this pass earns its keep: first load (skeleton, not a spinner over blank), empty (both kinds), error (per region, not a blanked page), and success. Then the ones QA finds: partial failure where one widget fails and the rest must survive, slow network, a stale view after the data changed elsewhere, and what happens on refresh mid-task or on browser Back.
+Every async surface owes four states, and the ones nobody builds are where this pass earns its keep: first load (skeleton, not a spinner over blank), empty (both kinds), error (per region, not a blanked page), and success. Then the ones QA finds: partial failure where one widget fails and the rest must survive, slow network, a stale view after the data changed elsewhere, and what happens on refresh mid-task or on browser Back. And every form starts clean: create a record, then open "New" again; type into a dialog, close it without saving and reopen it; open edit for one record, then for another, also by changing the URL. Any value, error or step from the last time is a finding (frontend-policy, Every opening starts clean).
 
 ### 4. Real data, at its extremes
 
