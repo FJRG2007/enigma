@@ -1,6 +1,6 @@
 {
   "generator": "enigma seal",
-  "cliVersion": "1.80.4",
+  "cliVersion": "1.81.0",
   "count": 21,
   "skills": [
     {
@@ -64,7 +64,7 @@
       "version": "1.5.0",
       "description": "Senior database architecture policy: engine selection (PostgreSQL by default, SQLite only for local-first/embedded stores), ORM selection (Prisma in TypeScript/JavaScript), query optimization, anti-duplication/normalization, scalability, and RGPD/GDPR encryption.",
       "provider": "FJRG2007/enigma",
-      "updated": "2026-08-04T18:33:27+02:00",
+      "updated": "2026-11-29T20:48:47+01:00",
       "sha": "aba8e5f1191fbf6c56adc7dfa2163c890054ecdba35ae8e1758c574d4271279b"
     },
     {
