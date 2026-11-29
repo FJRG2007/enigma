@@ -284,3 +284,4 @@ For any database task, the agent must:
 3. Mark every personal/sensitive field with its protection (encryption, hashing, retention).
 4. Justify any denormalization or persisted derived data, with its sync strategy.
 5. Provide reversible, batched migrations and validate hot queries with query plans.
+6. Before finishing, re-read the whole schema the task touched, existing tables included, and answer: is every table, column and index optimal, is anything stored twice, and is anything stored that nothing reads or that can be derived? Could it be optimized further (types, keys, indexes, queries)? Fix what the task owns; list the rest with the reason it was left.
