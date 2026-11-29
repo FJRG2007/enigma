@@ -1818,6 +1818,77 @@ var BUILTIN_RULES = [
     message: 'Flag emoji. There is no font fix for this and it is not a style preference: Windows has never shipped country flags in its emoji font, so this renders as two bare letters ("ES") for most desktop readers, and iOS, Android, macOS and Linux each draw a different one. Render a flag as an IMAGE: `enigma add flags` (@enigmax/primitives) is `<Flag code="es" />`, and serves the rectangular, square or round artwork from enigma over a CDN - or from files it downloads into the project with `--flags local`. It also accepts the emoji you are replacing as its `code`, so a migration is the component and nothing else. In terminal output, a commit or a log line, drop the flag entirely rather than replacing it - a country name is the information, the glyph never was.',
     severity: "block"
   },
+  {
+    id: "lang-american-spelling",
+    label: "American English, never British spelling",
+    // Everything an agent writes in English: code, comments, docs, config and scripts. Built
+    // and vendored trees are skipped, and so is a locale file for British English, the one
+    // place that spelling is the content.
+    files: [
+      "*.ts",
+      "*.tsx",
+      "*.js",
+      "*.jsx",
+      "*.mjs",
+      "*.cjs",
+      "*.mts",
+      "*.cts",
+      "*.vue",
+      "*.svelte",
+      "*.astro",
+      "*.html",
+      "*.htm",
+      "*.css",
+      "*.scss",
+      "*.md",
+      "*.mdx",
+      "*.json",
+      "*.yml",
+      "*.yaml",
+      "*.toml",
+      "*.py",
+      "*.go",
+      "*.rs",
+      "*.java",
+      "*.kt",
+      "*.swift",
+      "*.cs",
+      "*.rb",
+      "*.php",
+      "*.sql",
+      "*.sh",
+      "*.ps1"
+    ],
+    excludeFiles: [
+      "*.min.js",
+      "*.lock",
+      "*-lock.json",
+      "*en-gb*",
+      "*en_gb*",
+      "**/en-gb/**",
+      "**/en_gb/**",
+      "**/dist/**",
+      "**/build/**",
+      "**/_build/**",
+      "**/node_modules/**",
+      "**/vendor/**",
+      "dist/**",
+      "build/**",
+      "_build/**",
+      "node_modules/**",
+      "vendor/**"
+    ],
+    ignoreFileCase: true,
+    scope: "file",
+    // Turn-end, on the lines the change added: existing text written the British way is not
+    // this change's to answer for, and blocking every edit to such a file would get the rule
+    // switched off. A coded check rather than a pattern because comments must be read too.
+    stage: "diff",
+    fileCheck: "lang-american-spelling",
+    message: "British spelling. Code, identifiers, comments, docs and commit text are written in American English: -or not -our, -ize not -ise, -er not -re, a single l before -ed/-ing, license, defense, judgment, artifact, while. Rename identifiers you introduced as well. A third-party name or API field spelled the British way stays as it is: mark that line with an `enigma:` note, or add `enigma:allow-british` to a file whose content is British on purpose (ciphera-style-policy).",
+    severity: "block",
+    skill: "ciphera-style-policy"
+  },
   // NOTE: there is deliberately no "Save button with no dirty check" rule, even though
   // no-op detection is one of frontend-policy's headline rules. It has no file-local
   // signature that survives measurement. The dirtiness normally lives in a parent, a store
@@ -2972,7 +3043,51 @@ function newPasswordAffordanceOnSignIn(content) {
   }
   return out;
 }
+var BRITISH_SPELLING = new RegExp(
+  `(?<![a-z])(?:${[
+    "(?:col|behavi|fav|hon|neighb|flav|arm)(?:our)",
+    "(?:initiali|organi|recogni|reali|normali|seriali|optimi|customi|prioriti|minimi|maximi|finali|synchroni|authori|utili|summari|categori|visuali|standardi|saniti|tokeni|memoi|capitali|locali|speciali|centrali|emphasi|apologi|critici|randomi|parameteri|characteri|generali|stabili|moderni|moneti|digiti|materiali|personali|globali|virtuali|neutrali)s(?:ations?|ing|able|e[drs]?)",
+    "analys(?:ed|ing|ers?|e(?!s))",
+    "(?:cent|fib)(?:re)[ds]?(?![a-z])",
+    "lic(?:ence)s?(?![a-z])",
+    "(?:defen|offen)(?:ce)(?![a-z])",
+    "(?:mode|trave|signa)l(?:l)(?:ed|ing)",
+    "labe(?:l)ling",
+    "arte(?:fact)s?",
+    "judge(?:ment)s?",
+    "whi(?:lst)",
+    "progra(?:mme)s?(?![a-z])",
+    "catalo(?:gue)[ds]?"
+  ].join("|")})`,
+  "i"
+);
+var OTHER_LANGUAGE_FILE = /(?:^|\/)(?:i18n|l10n|locales?|langs?|languages|translations|messages)\/(?:.*\/)?(?:fr|es|de|it|pt|nl|ca|eu|gl|pl|ru|uk|ja|zh|ko|ar|he|tr|sv|da|no|nb|fi|cs|sk|hu|ro|bg|el|hr|sr|sl|lt|lv|et|vi|th|id|ms|hi|fa)(?:[-_][a-z]{2,4})?(?:\.[a-z]+$|\/)/i;
+var PLATFORM_BRITISH_NAMES = /\b(?:AnalyserNode|AnalyserOptions|createAnalyser)\b/g;
+function americanSpelling(word) {
+  const us = word.toLowerCase().replace(/our/, "or").replace(/(?<=[a-z]{3})is(?=ation|ing|able|e)/, "iz").replace(/^analys/, "analyz").replace(/^(cent|fib)re(d|s)?/, (_m, stem, end) => `${stem}er${end === "d" ? "ed" : end ?? ""}`).replace(/^licence/, "license").replace(/^defence$/, "defense").replace(/^offence$/, "offense").replace(/ll(ed|ing)$/, "l$1").replace(/^artefact/, "artifact").replace(/^judgement/, "judgment").replace(/^whilst$/, "while").replace(/^programme/, "program").replace(/^catalogue(d)?/, (_m, past) => past ? "cataloged" : "catalog");
+  if (word === word.toUpperCase()) return us.toUpperCase();
+  return word[0] === word[0].toUpperCase() ? us[0].toUpperCase() + us.slice(1) : us;
+}
+function britishSpellings(content, file) {
+  if (content.includes("enigma:allow-british") || OTHER_LANGUAGE_FILE.test(file.replace(/\\/g, "/"))) return [];
+  const out = [];
+  const lines = content.split("\n");
+  const global = new RegExp(BRITISH_SPELLING.source, "gi");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/enigma:/.test(line) || line.length > MINIFIED_LINE) continue;
+    const text = line.replace(/\b(?:https?|file):\/\/\S+/gi, "").replace(PLATFORM_BRITISH_NAMES, "").replace(/([a-z])(?=[A-Z])/g, "$1 ");
+    if (!BRITISH_SPELLING.test(text)) continue;
+    const words = [...text.matchAll(global)].map((m) => {
+      const rest = text.slice(m.index + m[0].length);
+      return m[0] + (m[0] === m[0].toUpperCase() ? /^[A-Z]*/ : /^[a-z]*/).exec(rest)[0];
+    });
+    out.push({ line: i + 1, detail: words.map((w) => `${w} -> ${americanSpelling(w)}`).join(", ") });
+  }
+  return out;
+}
 var FILE_CHECKS = {
+  "lang-american-spelling": (content, file) => britishSpellings(content, file),
   "proc-windows-hide": (content) => missingWindowsHide(content),
   "fe-server-first-mutation": (content) => serverFirstMutation(content),
   "fe-mutation-without-optimistic": (content) => mutationWithoutOptimisticUpdate(content),
