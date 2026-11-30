@@ -77,3 +77,5 @@ Hard-won lessons:
 
 - `apply-result-error.md` - a failed write must never report success; unreadable value is `null`, never a guess.
 - `text-overflow.md` - the flexbox `min-width` rule, what is and is not gateable, how to verify layout by measuring.
+
+Diagnosed bugs: `docs/bugs/` (index in its README) - one file per bug with its measurement, cause, fix and what the fix does not cover.
