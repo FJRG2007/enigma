@@ -277,6 +277,22 @@ function installFromRegistry(): boolean {
 }
 
 /**
+ * Which channels an npm-installed update may use, in the order to try them: the newer one first.
+ *
+ * A channel behind the running version is never offered. npm's "latest" stayed on 1.72.2 for weeks
+ * while the GitHub releases shipped, and a release read before its assets are up is unreadable, so
+ * without this an update run right after a publish DOWNGRADED the machine and redeployed old skills
+ * and memory. Once the running version is known, an unreadable registry counts as behind too.
+ */
+export function updateChannels(current: string | undefined, registry: string | null, releaseVersion: string | null): Array<"release" | "registry"> {
+    const notOlder = (v: string | null): boolean => !current || (v !== null && !isNewer(current, v));
+    const releaseFirst = releaseVersion !== null && (!registry || isNewer(releaseVersion, registry));
+    const viaRelease = releaseVersion !== null && notOlder(releaseVersion) ? ["release" as const] : [];
+    const viaRegistry = notOlder(registry) ? ["registry" as const] : [];
+    return releaseFirst ? [...viaRelease, ...viaRegistry] : [...viaRegistry, ...viaRelease];
+}
+
+/**
  * Run the global update in place, reporting the outcome without ever throwing.
  *
  * Two channels, newest first, each the other's fallback: the npm registry and the GitHub release
@@ -288,17 +304,19 @@ function installFromRegistry(): boolean {
  * Returns whether the install succeeded, so the caller can run the NEW version's asset sync in the
  * same command instead of leaving it to the next run.
  */
-export async function runUpdate(): Promise<boolean> {
+export async function runUpdate(current?: string): Promise<boolean> {
     if (release.installMethod() === "standalone") return runStandaloneUpdate();
     try {
-        parkRunningBinary();
         const registry = await registryLatest();
         let sums: release.ReleaseSums | null = null;
         try { sums = release.fetchReleaseSums(); } catch { /* GitHub unreachable: the registry alone */ }
-        const releaseFirst = sums !== null && (!registry || isNewer(sums.version, registry));
-        const order: Array<() => boolean> = releaseFirst
-            ? [() => installFromRelease(sums!), installFromRegistry]
-            : [installFromRegistry, ...(sums ? [() => installFromRelease(sums!)] : [])];
+        const order = updateChannels(current, registry, sums?.version ?? null)
+            .map((channel) => (channel === "release" ? () => installFromRelease(sums!) : installFromRegistry));
+        if (!order.length) {
+            console.log(`enigma-cli ${current} is already newer than every channel this machine can read (npm ${registry ?? "unreadable"}, GitHub release ${sums?.version ?? "unreadable"}); nothing installed.`);
+            return false;
+        }
+        parkRunningBinary();
         for (const [i, install] of order.entries()) {
             if (i > 0) console.log("That did not work; trying the other release channel.");
             if (!install()) continue;
@@ -497,7 +515,7 @@ export async function notifyUpdate(current: string, interactive: boolean): Promi
         if (!interactive) return;
         const ok = await p.confirm({ message: `Update now with ${updateCommand()}?`, initialValue: true });
         if (p.isCancel(ok) || !ok) return;
-        await runUpdate();
+        await runUpdate(current);
     } catch {
         // An update notice is purely informational; never let it break the command.
     }
