@@ -1216,6 +1216,48 @@ var BUILTIN_RULES = [
     skill: "frontend-policy"
   },
   {
+    id: "fe-lazy-blank-fallback",
+    label: "Code that loads on demand draws the screen's frame while it downloads",
+    files: ["*.tsx", "*.jsx"],
+    excludeFiles: ["*.test.*", "*.spec.*", "**/tests/**", "**/__tests__/**", "**/dist/**", "dist/**", "**/build/**", "build/**", "**/.next/**", ".next/**", "**/node_modules/**"],
+    scope: "file",
+    // The navigation half of "the app never feels instant": the data rules all held, and the
+    // screen was still blank first, because the CODE for it arrived through a lazy mount that
+    // rendered nothing until the chunk landed - `<Suspense fallback={null}>`, a `next/dynamic`
+    // `loading: () => null`, or a hand-rolled `import().then(setModule)` + `if (!Module) return null`.
+    // Each is a blank gap before the data skeleton even starts, on every navigation. The fix is
+    // never wrong: a fallback shaped like the screen (or the route's own loading frame), and the
+    // chunk prefetched on intent so the fallback is rarely seen at all.
+    // DIFF stage: `fallback={null}` is common in existing code around tiny lazy widgets, which is
+    // exactly the backlog an edit-stage rule would re-report forever.
+    stage: "diff",
+    fileCheck: "fe-lazy-blank-fallback",
+    message: "This screen's code loads on demand and renders NOTHING until the download finishes, so every navigation shows a blank gap before the page (and its data skeleton) even appears. Give the lazy boundary a fallback that draws the screen's frame - the same layout, headings and region skeletons the screen draws - and prefetch the chunk on intent (hover/focus of the link, or the router's prefetch) so it is usually already loaded. Split per screen rather than one bundle for the whole area, so a navigation downloads only what it shows. Mark the line `enigma:allow-blank-fallback` when the lazy piece is genuinely invisible until loaded (a decorative widget, an off-screen dialog body) (frontend-policy).",
+    severity: "block",
+    skill: "frontend-policy"
+  },
+  {
+    id: "fe-nav-flat-list",
+    label: "A long sidebar is grouped into labelled sections",
+    files: ["*.tsx", "*.jsx", "*.ts", "*.js", "*.vue", "*.svelte", "*.astro"],
+    excludeFiles: ["*.test.*", "*.spec.*", "**/tests/**", "**/__tests__/**", "**/fixtures/**", "**/dist/**", "dist/**", "**/build/**", "build/**", "**/.next/**", ".next/**", "**/node_modules/**"],
+    scope: "file",
+    // The report: a sidebar of fourteen screens in one flat column, "nothing is found fast,
+    // uncomfortable and overwhelming". The skill already said to group past seven entries, and
+    // the model skipped it, because a skill is read when it happens to be. A nav list is a
+    // literal in one file - an array of {label, href} or a run of links inside a <nav>/Sidebar -
+    // so the count and the absence of any grouping signal are both file-local.
+    // DIFF stage: an existing flat nav is somebody's standing layout; the one a turn writes or
+    // grows is the one to stop. MEASURED over 121520 non-test source files: 6 files, every one a
+    // flat nav of 9-18 entries; the one false positive found (a hub page of cards whose doc
+    // comment said "sidebar") is why the nav signal is read from code lines only.
+    stage: "diff",
+    fileCheck: "fe-nav-flat-list",
+    message: "This navigation lists more than eight destinations in one flat column with no labelled groups, so the user has to read the whole list every time to find a screen and the sidebar reads as noise. Group the entries into labelled sections by what the user is doing (daily work, reports, setup), order the groups and the entries by how often they are used (never alphabetically), give every entry an icon, keep account/settings apart at the bottom, and add a command palette past about a dozen. Mark the list `enigma:allow-flat-nav` when it genuinely is not navigation (frontend-policy, Navigation Is Structured).",
+    severity: "block",
+    skill: "frontend-policy"
+  },
+  {
     id: "fe-ai-elements-chat",
     label: "AI chat UI via AI Elements",
     files: ["*.tsx", "*.jsx"],
@@ -3098,6 +3140,8 @@ var FILE_CHECKS = {
   "fe-truncated-value-unreachable": (content) => truncatedValueUnreachable(content),
   "fe-unbounded-remote-list": (content) => unboundedRemoteList(content),
   "fe-page-await-no-boundary": (content, file) => pageAwaitWithoutBoundary(content, file),
+  "fe-lazy-blank-fallback": (content) => lazyBlankFallback(content),
+  "fe-nav-flat-list": (content) => navFlatList(content),
   "ts-import-extension": (content, file) => extensionImports(content, file),
   "ts-alias-deep-relative": (content, file) => deepRelativeImports(content, file),
   "ts-alias-paths": (content, file) => missingPathAlias(content, file),
@@ -3951,6 +3995,56 @@ function pageAwaitWithoutBoundary(content, file) {
   }
   if (!out.length || nearestLoadingBoundary(file)) return [];
   return out;
+}
+var LAZY_LOAD = /\blazy\s*\(|\bdynamic\s*\(|\bloadable\s*\(|\bimport\s*\(/;
+var BLANK_LAZY_FALLBACK = /\bfallback\s*=\s*\{\s*(null|undefined|<\s*>\s*<\s*\/\s*>|""|'')\s*\}|\bloading\s*:\s*\(\s*\)\s*=>\s*(null|undefined|<\s*>\s*<\s*\/\s*>)\s*(?:[,}]|$)/;
+var ALLOW_BLANK_FALLBACK = /enigma:allow-blank-fallback/;
+var LAZY_SCREEN = /<\s*[\w.]*(Page|Screen|Route|Routes|Outlet|Bundle|Module)\b|\bloading\s*:/;
+function lazyBlankFallback(content) {
+  if (!LAZY_LOAD.test(content)) return [];
+  const lines = content.split("\n");
+  const out = [];
+  const filled = /* @__PURE__ */ new Set();
+  for (let i = 0; i < lines.length; i++) {
+    if (COMMENT_LINE.test(lines[i]) || !/\bimport\s*\(/.test(lines[i])) continue;
+    for (const line of lines.slice(i, i + 5)) {
+      for (const m of line.matchAll(/\bset([A-Z][\w$]*)\s*\(/g)) filled.add(m[1]);
+    }
+  }
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (COMMENT_LINE.test(line) || /enigma:/.test(line) || markedNearby(lines, i, ALLOW_BLANK_FALLBACK)) continue;
+    if (BLANK_LAZY_FALLBACK.test(line) && LAZY_SCREEN.test(lines.slice(i, i + 4).join("\n"))) {
+      out.push({ line: i + 1, detail: "the lazy boundary's fallback is empty, so the screen is blank until its code downloads" });
+      continue;
+    }
+    const guard = /\bif\s*\(\s*!\s*([A-Za-z_$][\w$]*)\s*\)\s*return\s+(null|undefined|<\s*>\s*<\s*\/\s*>)/.exec(line);
+    if (!guard) continue;
+    const name = guard[1];
+    if (filled.has(name[0].toUpperCase() + name.slice(1))) {
+      out.push({ line: i + 1, detail: `\`${name}\` is filled by a dynamic import, and the component renders nothing until it arrives` });
+    }
+  }
+  return out;
+}
+var NAV_FILE_SIGNAL = /\bsidebar|<\s*nav\b|\bnav(igation)?(Items|Links|Entries|Config|Menu)\b|\b(NAV|MENU)_ITEMS\b|\bmenuItems\b/i;
+var NAV_ENTRY = /\b(href|to|url)\s*:\s*["'`/]|<\s*(Link|NavLink|a|SidebarMenuButton|SidebarLink|NavItem)\b[^>]*\b(href|to)\s*=/;
+var NAV_GROUP_SIGNAL = /\b(group|section|category|heading|groupLabel)s?\s*:|\bitems\s*:\s*\[|<\s*(SidebarGroup|SidebarGroupLabel|NavGroup|NavSection|SidebarSection|MenuGroup|optgroup)\b|\bgroupBy\s*\(/i;
+var ALLOW_FLAT_NAV = /enigma:allow-flat-nav/;
+var FLAT_NAV_LIMIT = 8;
+function navFlatList(content) {
+  if (NAV_GROUP_SIGNAL.test(content) || ALLOW_FLAT_NAV.test(content)) return [];
+  const lines = content.split("\n");
+  if (!lines.some((l) => !COMMENT_LINE.test(l) && NAV_FILE_SIGNAL.test(l))) return [];
+  const entries = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!COMMENT_LINE.test(lines[i]) && NAV_ENTRY.test(lines[i])) entries.push(i);
+  }
+  if (entries.length <= FLAT_NAV_LIMIT) return [];
+  return entries.slice(FLAT_NAV_LIMIT).map((i) => ({
+    line: i + 1,
+    detail: `${entries.length} destinations in one flat list with no labelled groups`
+  }));
 }
 function nearestLoadingBoundary(file) {
   const root = findProjectRoot(file);
@@ -5722,12 +5816,14 @@ export {
   handRolledToast,
   handRolledVideoPlayer,
   insecureTls,
+  lazyBlankFallback,
   leakedInternalError,
   loadRules,
   missingPathAlias,
   missingWindowsHide,
   mutationWithoutOptimisticUpdate,
   nativeSelectOverPrimitive,
+  navFlatList,
   newPasswordAffordanceOnSignIn,
   operatorHomePathLeak,
   pageAwaitWithoutBoundary,

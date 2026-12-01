@@ -1160,6 +1160,68 @@ test("an async route that awaits a query needs a streaming boundary above it", (
     rmSync(dir, { recursive: true, force: true });
 });
 
+test("a screen loaded on demand never renders nothing while its code downloads", () => {
+    const ids = (file: string, source: string) => checkFile(file, source, null, "diff").filter((f) => f.ruleId === "fe-lazy-blank-fallback");
+    // The declared forms: React.lazy under an empty Suspense, next/dynamic with an empty loader.
+    const suspense = [
+        "const OrdersPage = lazy(() => import(\"./orders\"));",
+        "export function Page() {",
+        "    return <Suspense fallback={null}><OrdersPage /></Suspense>;",
+        "}",
+    ].join("\n");
+    expect(ids("src/Page.tsx", suspense).map((f) => f.line)).toEqual([3]);
+    // A lazy dialog or menu that is invisible until loaded is correct with an empty fallback: the
+    // measured corpus was almost all of this shape.
+    expect(ids("src/Shell.tsx", suspense.replaceAll("OrdersPage", "ShareDialog"))).toEqual([]);
+    expect(ids("src/Page.tsx", "const Chart = dynamic(() => import(\"./chart\"), { loading: () => null });").length).toBe(1);
+    // The hand-rolled mount that waits for a whole bundle.
+    const mount = [
+        "export function AppBundleMount({ name }) {",
+        "    const [Bundle, setBundle] = useState(null);",
+        "    const [user, setUser] = useState(null);",
+        "    useEffect(() => {",
+        "        import(`./bundles/${name}`).then((m) => setBundle(() => m.default));",
+        "    }, [name]);",
+        "    if (!user) return null;",
+        "    if (!Bundle) return null;",
+        "    return <Bundle />;",
+        "}",
+    ].join("\n");
+    // Only the guard on the state the import fills; `if (!user)` is a different branch.
+    expect(ids("src/mount.tsx", mount).map((f) => f.line)).toEqual([8]);
+    // A fallback that draws the screen's frame is the fix.
+    expect(ids("src/Page.tsx", suspense.replace("fallback={null}", "fallback={<OrdersFrame />}"))).toEqual([]);
+    // The marker, for a piece that is genuinely invisible until loaded.
+    expect(ids("src/Page.tsx", suspense.replace("<Suspense fallback={null}>", "<Suspense fallback={null}> {/* enigma:allow-blank-fallback - decorative */}"))).toEqual([]);
+    // No lazy loading in the file: an empty fallback there is some other Suspense, not this rule.
+    expect(ids("src/Page.tsx", "export const P = () => <Suspense fallback={null}><Rows /></Suspense>;")).toEqual([]);
+    // DIFF stage only: existing code is not re-reported on every unrelated edit.
+    expect(checkFile("src/Page.tsx", suspense, null).some((f) => f.ruleId === "fe-lazy-blank-fallback")).toBe(false);
+});
+
+test("a sidebar past eight destinations is grouped into labelled sections", () => {
+    const ids = (source: string) => checkFile("src/app-sidebar.tsx", source, null, "diff").filter((f) => f.ruleId === "fe-nav-flat-list");
+    const names = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel", "India", "Juliet"];
+    const flat = [
+        "const navItems = [",
+        ...names.map((n) => `    { label: "${n}", href: "/${n.toLowerCase()}", icon: Box },`),
+        "];",
+    ].join("\n");
+    // Entries 9 and 10 are reported, so a nav that grows by one more screen is caught on the line added.
+    expect(ids(flat).map((f) => f.line)).toEqual([10, 11]);
+    // The same run as JSX links inside a <nav>.
+    const jsx = ["export const Side = () => (", "  <nav>", ...names.map((n) => `    <Link href="/${n}">${n}</Link>`), "  </nav>", ");"].join("\n");
+    expect(ids(jsx).length).toBe(2);
+    // Grouped: a section key, or the sidebar's group components, clear it.
+    expect(ids(flat.replace("const navItems = [", "const navItems = [ // grouped below\n").replace(/icon: Box/, "icon: Box, group: \"Daily\""))).toEqual([]);
+    expect(ids(`${jsx}\n<SidebarGroupLabel>Daily</SidebarGroupLabel>`)).toEqual([]);
+    // Eight or fewer is a short list, and a list that is not navigation can say so.
+    expect(ids(flat.split("\n").filter((l) => !/India|Juliet/.test(l)).join("\n"))).toEqual([]);
+    expect(ids(`${flat}\n// enigma:allow-flat-nav - a link directory page, not the app nav`)).toEqual([]);
+    // A route table with no nav signal is not a sidebar.
+    expect(checkFile("src/routes.tsx", flat.replace("navItems", "routes"), null, "diff").some((f) => f.ruleId === "fe-nav-flat-list")).toBe(false);
+});
+
 test("every awaited query on a boundary-less route is reported, and loading.js counts", () => {
     const dir = mkdtempSync(join(tmpdir(), "enigma-guardrails-route-multi-"));
     const segment = join(dir, "app", "dash");
