@@ -17,8 +17,15 @@ Speed findings are numbers from this session, never impressions.
 4. On the server side, time the endpoints behind the slow parts and look at the queries they
    run (count per request, and the plan of the slowest).
 
+5. Time navigation, not only the first load. With a trace running, click through every nav
+   entry cold, then again warm, and read click -> first frame of the new screen from the
+   frame screenshots. Hover a link first and watch whether its code and data start loading
+   before the click.
+
 Thresholds to judge against: LCP 2.5 s, INP 200 ms, CLS 0.1 (web.dev "good"); an API call a
-user waits on should answer well under a second.
+user waits on should answer well under a second. A navigation shows the new screen's frame in
+the next frame after the click, never a blank content area, and a warm revisit shows no
+skeleton at all.
 
 ## Usual causes
 
@@ -29,6 +36,14 @@ user waits on should answer well under a second.
 - The page blocked on data instead of rendering its shell first.
 - Large libraries shipped for one function; images not sized or compressed; no caching headers.
 - Expensive work on every keystroke or render instead of memoized or debounced.
+- A blank gap between screens: a lazy boundary whose fallback is `null` (a `Suspense`, a
+  `dynamic()` loader, a hand-rolled `import()` mount) while the screen's code downloads, or one
+  bundle for a whole area instead of a chunk per screen. Fix: a fallback that draws the
+  screen's frame, route-level splitting, code and data prefetched together on hover.
+- Every navigation waits on the server: a layout forced dynamic, session and permission checks
+  awaited one after another, data fetched only after the chunk mounts. Checks in parallel,
+  client navigation inside a persistent layout, data started with the navigation.
+- The client cache lost on reload or on revisit, so a screen already seen skeletons again.
 
 ## Report
 

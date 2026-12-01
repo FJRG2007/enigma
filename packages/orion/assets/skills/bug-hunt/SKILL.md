@@ -20,6 +20,11 @@ miss. Each one gets a reproduction you ran, or it is not reported.
   form that "saves" while the request fails, an error swallowed into a spinner.
 - **Concurrency.** Two tabs, a double click, a retry while the first request is in flight.
 - **Lifecycle.** Expired session, deleted parent record, a resource referenced after removal.
+- **Can not find it.** Ask the eye to find each daily screen in the nav. More than about seven
+  entries in one flat column with no labelled groups, alphabetical order, entries without icons,
+  or account settings mixed with daily screens all make the user read the whole list every time.
+  Fix: labelled groups by what the user is doing, ordered by use, account apart at the bottom,
+  a command palette past a dozen.
 - **What it leaves behind.** Orphan rows, temp files, items left in a queue, inventory or state
   lost when a flow aborts halfway.
 
