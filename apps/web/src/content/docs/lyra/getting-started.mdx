@@ -1,0 +1,40 @@
+---
+title: Getting started
+description: Install Lyra, launch it in its isolated context with a real browser, and choose which of your logins seeds it.
+group: Guide
+order: 2
+space: packs
+pack: lyra
+---
+import Cmd from "../../../components/Cmd.astro";
+import { docHref } from "../../../lib/url";
+
+Lyra installs on demand and launches into its own agent context with a browser already wired. It reuses one of your existing logins.
+
+## Requirements
+
+Chrome and Node on the machine. The browser runs an isolated profile, never your own logins.
+
+## Install and launch
+
+<Cmd name="enigma agent install lyra" ex={["enigma agent install lyra", "enigma agent list"]}>
+Fetch the agent (the `@enigmax/lyra` asset package) into `~/.enigma/packs/lyra`. You can skip this - launching also fetches on demand.
+</Cmd>
+
+<Cmd name="enigma lyra [account]" ex={["enigma lyra", "enigma lyra work", "enigma lyra --tool codex"]}>
+Launch a coding agent inside Lyra's isolated context with only Lyra's skills, commands and browser. With no account it uses the pinned agent account, else your active profile's account, else the tool's active account. Defaults to Claude Code; target another agent with `--tool`.
+</Cmd>
+
+Inside the session, start with `/ux` for a full pass, or `/instant`, `/nav` and `/polish` for one area. See <a href={docHref("lyra/commands")}>Commands</a>.
+
+## The browser
+
+Lyra's Chrome DevTools MCP server is registered on every launch - there is no `enigma agent setup lyra` step. It follows the same `browser` toggle as your other agents: turn it off with `enigma config browser off` and the next launch removes it from Lyra's context.
+
+## Which account Lyra uses
+
+<Cmd name="enigma agent use lyra <account|->" ex={["enigma agent use lyra work", "enigma agent use lyra -"]}>
+Pin which login seeds Lyra by default (`-` clears the pin). `enigma lyra <account>` overrides it for a single launch.
+</Cmd>
+
+You can also manage Lyra from the dashboard's **Agents** tab. See <a href={docHref("packs")}>Agents</a> for how isolation and seeding work across every agent.

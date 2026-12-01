@@ -1,0 +1,32 @@
+---
+title: Overview
+description: Lyra is enigma's UX agent - it makes an app feel instant and easy to use, checking navigation speed, sidebar structure, states and visual polish in a real browser.
+group: Guide
+order: 1
+space: packs
+pack: lyra
+---
+import { docHref } from "../../../lib/url";
+
+**Lyra** is an enigma <a href={docHref("packs")}>agent</a> for how an app feels to the person who uses it every day: every screen appears the moment it is clicked, every destination is found at a glance, every state says what to do next, and nothing looks like a template. Like every agent it runs in a **dedicated, isolated agent context**, so its skills never load into the agent you code with.
+
+## The rule every finding obeys
+
+A finding exists only with evidence produced in the session:
+
+- **a measurement** - click to first frame of the next screen, a blank frame in a trace, a skeleton on a warm revisit, how long a screen takes to find in the nav;
+- **or a screenshot or exact repro** - the route, viewport and role, what is on screen and what should be.
+
+## What's in the agent
+
+- **4 skills** - `instant-feel`, `navigation-ia`, `ux-states`, `visual-polish`.
+- **4 slash commands** - `/ux` (everything), `/instant` (first load and navigation speed), `/nav` (sidebar and menu structure), `/polish` (states, dead ends and visual defects).
+- **2 sub-agents** - `speed-tracer` and `screen-walker`, both in the browser.
+- **A real browser** - the Chrome DevTools MCP server, registered automatically on every launch.
+
+Orion and Lyra split the work: Orion breaks flows and finds limits at scale, Lyra makes the product fast and clear to use.
+
+## Where to go next
+
+- <a href={docHref("lyra/getting-started")}>Getting started</a> - install Lyra, launch it, and pick which account seeds it.
+- <a href={docHref("lyra/commands")}>Commands</a> - every slash command, skill and sub-agent.

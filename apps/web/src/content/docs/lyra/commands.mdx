@@ -1,0 +1,35 @@
+---
+title: Commands
+description: Every Lyra slash command, skill and sub-agent - what each checks and what it reports.
+group: Reference
+order: 3
+space: packs
+pack: lyra
+---
+
+Every command reports first and fixes only when you ask. Each finding comes with a measurement or a screenshot, the cause in the code (`file:line`) and the fix, followed by what was checked and held.
+
+## Slash commands
+
+| Command | What it does |
+| --- | --- |
+| `/ux [area]` | The full pass: starts the app, lists the screens and daily tasks, then runs instant feel, navigation, states and visual polish, delegating to the sub-agents in parallel. One merged report, most severe first. |
+| `/instant [screen or area]` | Traces the cold and warm first load and a click through every nav entry, cold and warm: click to first frame, every blank content frame, every skeleton on a revisit, and whether code and data load on hover. A fix is measured again the same way. |
+| `/nav` | Lists every destination per role, times how long each daily screen takes to find, and proposes the nav as labelled groups ordered by use. |
+| `/polish [screen or area]` | Each screen at phone, laptop and wide widths with empty, normal and extreme data: states, dead ends, overflow, hierarchy, accessibility and template tells, each with its screenshot. |
+
+## Skills
+
+| Skill | Finds |
+| --- | --- |
+| `instant-feel` | Blank frames between screens, lazy screens with an empty fallback, one bundle per area, missing prefetch, chunk-then-fetch waterfalls, a server round trip on every click, remounting layouts, caches lost on reload, flashing skeletons. |
+| `navigation-ia` | Flat sidebars past seven entries, alphabetical order, entries without icons, an active state carried by color alone, missing command palette and breadcrumbs. |
+| `ux-states` | Missing or full-page loading, empty and error states, values that lead nowhere, lists that cannot be searched or exported, extra steps in the daily task. |
+| `visual-polish` | Overflow and clipping at real sizes, nested cards, weak hierarchy, focus and contrast gaps, generated-template tells. |
+
+## Sub-agents
+
+| Agent | Role |
+| --- | --- |
+| `speed-tracer` | Traces first load and navigation between every screen, cold and warm, and names the cause of each wait. |
+| `screen-walker` | Walks one screen at several viewports and data sizes and reports its states and visual defects with screenshots. |
