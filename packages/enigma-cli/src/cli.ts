@@ -515,8 +515,8 @@ Commands:
                          --countries es,fr,us|all --flags-out <dir> (default public/flags)
                        Installs with the project's own package manager (npm, pnpm, yarn, bun),
                        and follows a shadcn components.json where the project has one.
-  agent <subcommand>   Optional, isolated agents (Helio for bug bounty, Orion for QA, Vega for
-                       reverse engineering). Each runs in its own agent context, so its
+  agent <subcommand>   Optional, isolated agents (Helio for bug bounty, Orion for QA, Lyra
+                       for UX, Vega for reverse engineering). Each runs in its own agent context, so its
                        skills/commands/MCP servers never load into your normal agent:
                          list                 List agents and their install state
                          install <id>         Fetch and add an agent

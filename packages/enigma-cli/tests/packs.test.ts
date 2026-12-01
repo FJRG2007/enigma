@@ -19,6 +19,7 @@ process.env.ENIGMA_PACKS_DIR = join(HOME, "packs");
 // Resolve the Helio pack from the in-repo vendored assets (no npm fetch).
 process.env.ENIGMA_HELIO_ASSETS = join(__dirname, "..", "..", "helio", "assets");
 process.env.ENIGMA_ORION_ASSETS = join(__dirname, "..", "..", "orion", "assets");
+process.env.ENIGMA_LYRA_ASSETS = join(__dirname, "..", "..", "lyra", "assets");
 process.env.ENIGMA_VEGA_ASSETS = join(__dirname, "..", "..", "vega", "assets");
 
 const packs = await import("../src/packs");
@@ -310,6 +311,24 @@ test("Orion deploys its skills, commands, agents and the browser server into its
     packs.deployPack("helio", "claude");
     expect(JSON.parse(readFileSync(helioCfg, "utf8")).mcpServers["helio-hackerone"]).toBeUndefined();
     expect(existsSync(join(HOME, ".claude", "skills", "bug-hunt"))).toBe(false);
+});
+
+test("Lyra deploys its skills, commands, agents and the browser server into its own context", () => {
+    const ctx = packs.deployPack("lyra", "claude");
+    expect(ctx).toBeTruthy();
+    for (const skill of ["instant-feel", "navigation-ia", "ux-states", "visual-polish"]) {
+        expect(existsSync(join(ctx!, "skills", skill, "SKILL.md"))).toBe(true);
+    }
+    for (const command of ["ux", "instant", "nav", "polish"]) {
+        expect(existsSync(join(ctx!, "commands", `${command}.md`))).toBe(true);
+    }
+    expect(existsSync(join(ctx!, "agents", "speed-tracer.md"))).toBe(true);
+    expect(existsSync(join(ctx!, "agents", "screen-walker.md"))).toBe(true);
+    expect(readFileSync(join(ctx!, "CLAUDE.md"), "utf8")).toContain("Lyra");
+    const servers = JSON.parse(readFileSync(join(ctx!, ".claude.json"), "utf8")).mcpServers;
+    expect(servers["chrome-devtools"].args.at(-1)).toBe("__browser-mcp");
+    // Never into the normal agent.
+    expect(existsSync(join(HOME, ".claude", "skills", "instant-feel"))).toBe(false);
 });
 
 test("Orion follows the browser toggle and never rewrites an unparseable context config", () => {

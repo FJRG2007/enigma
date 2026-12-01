@@ -100,6 +100,18 @@ export const PACKS: PackDef[] = [
         ],
     },
     {
+        id: "lyra",
+        label: "Lyra",
+        pkg: "@enigmax/lyra",
+        description: "Makes an app feel instant and easy to use: navigation between screens with no blank frame or revisit skeleton, sidebars grouped so every screen is found at a glance, states that never dead-end, and screens that hold up visually - each proved with a trace or a screenshot in a real browser. Runs in an isolated agent context.",
+        tags: ["ux", "navigation", "performance", "design"],
+        homepage: "https://www.npmjs.com/package/@enigmax/lyra",
+        // Like Orion, the browser is the instrument, so it is wired on deploy.
+        mcp: [
+            { name: "chrome-devtools", builtin: "browser" },
+        ],
+    },
+    {
         id: "vega",
         label: "Vega",
         pkg: "@enigmax/vega",

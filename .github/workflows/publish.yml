@@ -198,7 +198,7 @@ jobs:
           shopt -s extglob
           mkdir -p release-assets
           cp packages/enigma-cli/dist-bin/!(*.sha256) release-assets/
-          for ws in enigma-cli @enigmax/dashboard @enigmax/helio @enigmax/orion @enigmax/vega @enigmax/linter; do
+          for ws in enigma-cli @enigmax/dashboard @enigmax/helio @enigmax/orion @enigmax/lyra @enigmax/vega @enigmax/linter; do
             npm pack --workspace "$ws" --pack-destination release-assets >/dev/null
           done
           # Not `grep -q`: it exits on the first match, tar dies of SIGPIPE, and pipefail fails the step.
@@ -333,6 +333,24 @@ jobs:
       - name: Publish orion pack
         if: steps.orionver.outputs.publish == 'true'
         run: bash scripts/npm-publish.sh @enigmax/orion packages/orion
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      # @enigmax/lyra is the optional Lyra agent (instant feel, navigation, UX states, visual
+      # polish): asset-only, fetched on demand. Same version guard as the agents above.
+      - name: Determine if lyra pack version is new
+        id: lyraver
+        run: |
+          LV="$(node -p "require('./packages/lyra/package.json').version")"
+          if npm view "@enigmax/lyra@$LV" version >/dev/null 2>&1; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "@enigmax/lyra@$LV already published; skipping."
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Publish lyra pack
+        if: steps.lyraver.outputs.publish == 'true'
+        run: bash scripts/npm-publish.sh @enigmax/lyra packages/lyra
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
