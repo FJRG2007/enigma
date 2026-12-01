@@ -60,6 +60,8 @@ The defect this command exists for. Go value by value on each screen and ask wha
 
 Pick the two or three things a real user does most in this surface and count what they cost: clicks, page loads, waits, and re-typing of things the app already knows. Then ask what would remove a step - a default already selected, a preserved filter, a shortcut, a bulk action, a shareable URL for the current view. Report the count before and after.
 
+Then find each daily destination in the nav as a new user would, and time how long the eye hunts. A sidebar of more than about seven entries in one flat column, with no labelled groups, is a Major: nothing can be found fast and the whole list reads as noise. So is alphabetical order, entries without icons, and account or settings mixed in with the daily screens. The fix is frontend-policy's "Navigation Is Structured": labelled groups by what the user is doing (for example: daily work, reports, setup), ordered by frequency, account apart at the bottom, and a command palette once it passes a dozen.
+
 ### 3. States
 
 Every async surface owes four states, and the ones nobody builds are where this pass earns its keep: first load (skeleton, not a spinner over blank), empty (both kinds), error (per region, not a blanked page), and success. Then the ones QA finds: partial failure where one widget fails and the rest must survive, slow network, a stale view after the data changed elsewhere, and what happens on refresh mid-task or on browser Back. And every form starts clean: create a record, then open "New" again; type into a dialog, close it without saving and reopen it; open edit for one record, then for another, also by changing the URL. Any value, error or step from the last time is a finding (frontend-policy, Every opening starts clean).
@@ -110,8 +112,9 @@ Load every page in scope three ways and watch the first frames, not the settled 
 - The route's loading frame (`loading.tsx` or equivalent) has the page's exact layout: no double jump from skeleton to page to data.
 - Same speed at any size. Seed or point at the largest account available and compare with an empty one. A chart or total that slows with the row count reads raw rows instead of a rollup, a page jump that takes N requests walks a cursor, and filter options built from the loaded page are wrong past page 1. Count the requests per view: one round trip, no waterfall, nothing fetched that the view does not render.
 - Data identical for every user (versions, plans, a public catalog) arrives in the HTML, not from a request after paint.
+- Navigation between screens is as instant as the first load. Click through every nav entry in scope - cold, then again warm - with a trace running, and measure click to first frame of the new screen. Any frame where the content area is blank (the old screen gone, the new one not drawn) is a Major: usually a lazy mount that renders nothing while its code downloads, or one bundle for a whole area. A warm revisit that shows a skeleton at all, a click with no visible response for 100 ms, or a navigation that waits on a server round trip before anything changes are findings too. Hover a nav entry and check in the network panel that its code and data start loading before the click.
 
-The rules behind each item live in frontend-policy (Instant First Paint, Client-Side Caching, Large Lists) and database-expert (precomputed aggregations); cite the one a finding breaks.
+The rules behind each item live in frontend-policy (Instant First Paint, Instant Navigation, Client-Side Caching, Large Lists) and database-expert (precomputed aggregations); cite the one a finding breaks.
 
 ## Fix, then prove it
 

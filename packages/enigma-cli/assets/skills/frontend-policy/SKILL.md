@@ -228,7 +228,7 @@ A sidebar gets one more entry per feature and nobody ever goes back to reorganiz
 
 **The label stays.** This is the opposite call from Icon Actions above, and the difference is repetition: a row action repeats per row and its glyph is conventional, while a nav entry appears once and names a place the user may never have visited. Icon plus word, and the icon takes `aria-hidden="true"` because the label is already the accessible name.
 
-**Group once the list passes about seven entries.** Labelled sections of related destinations, with the label a quiet uppercase or muted heading rather than another bordered box (Visual Hierarchy above). Order the groups and the entries inside them by how often they are used, never alphabetically - alphabetical order is the one arrangement that guarantees the daily destination is somewhere in the middle. Account, billing and sign out sit apart at the bottom, separated by space.
+**Group once the list passes about seven entries.** A flat column of fourteen screens is the defect: nothing is findable at a glance and the list reads as noise. Group by what the user is doing at the time, e.g. daily operations, back office, setup. The `fe-nav-flat-list` guardrail blocks a flat nav list past eight entries. Labelled sections of related destinations, with the label a quiet uppercase or muted heading rather than another bordered box (Visual Hierarchy above). Order the groups and the entries inside them by how often they are used, never alphabetically - alphabetical order is the one arrangement that guarantees the daily destination is somewhere in the middle. Account, billing and sign out sit apart at the bottom, separated by space.
 
 **Mark the active entry with more than colour**: a filled background or a leading bar plus `aria-current="page"`, so it survives a colourblind user and a screen reader. A group holding the active entry stays expanded.
 
@@ -551,6 +551,23 @@ Data that arrives inside the first HTML document is data the navigation waited f
 - Where the view is interactive anyway, let the client component own the request and render from the cache first (see Client-Side Caching). The server route stays a thin shell that carries the chrome: title, nav, tabs and layout.
 - Server-render the data only where it must be in the document: SEO-indexable content, the above-the-fold content of a public page, or a value the page is meaningless without. Those are worth the wait; a dashboard table is not.
 - Never make it a waterfall: a server route that awaits, then hands props to a client component that fetches again on mount, pays both costs.
+
+### Instant Navigation (the code layer)
+
+Data-first rules do not make an app instant if the screen's CODE arrives late. The target is the dashboard where the user practically never sees a skeleton: every click paints the next screen in the next frame. Four waits sit between a click and that frame - the code, the server, the data, the render - and each one is removed, not hidden.
+
+- **Never render nothing while code downloads.** A lazy boundary (`<Suspense>`, `next/dynamic`, `React.lazy`, a custom mount around `import()`) draws the screen's frame as its fallback - the same layout, headings and region skeletons the screen draws - never `null`. A blank content area between two screens is the worst frame an app can show. The `fe-lazy-blank-fallback` guardrail blocks the empty fallback.
+- **One chunk per screen, not one per area.** Navigating to a screen downloads that screen's code, not the code of the sixteen screens beside it. Let the router split by route; a hand-made "bundle per module" defeats it.
+- **Prefetch code AND data on intent.** On hover/focus of a nav link (or as it enters the viewport), start the route's chunk and its first query together, into the router and the client cache. By the time the click lands both are usually there, so the fallback never shows. Use the framework's mechanism (Next `<Link>` prefetch or `router.prefetch`, TanStack Router `preload="intent"`, React Router `prefetch="intent"`, `queryClient.prefetchQuery`); hand-roll only where none exists.
+- **Code and data in parallel, never in series.** The data request starts with the navigation (route loader, prefetch), not after the chunk has loaded and mounted a component that then fetches. Chunk-then-fetch is a waterfall.
+- **The layout persists.** Sidebar, header and providers live in a layout that does not unmount between screens; only the content region changes. A navigation that remounts the whole app re-runs every effect and loses every cache.
+- **No server round trip in the way of a client navigation.** Do not force every navigation through a dynamic server render (`force-dynamic`, `revalidate = 0` on the layout) when the client already holds the session and the screen fetches its own data. Session, permission and locale checks that must run on the server run in parallel (`Promise.all`), are deduplicated per request (`React.cache`), and read a signed session cookie rather than a database lookup per check. The server still enforces access on every data call.
+- **The cache survives the session.** Persist the client cache (TanStack Query persister to IndexedDB/localStorage, SWR provider) so even a full reload paints the last known screen with real data and revalidates behind it - except money, auth and security reads.
+- **Revisits are free.** A screen already visited renders from cache on return with no skeleton and no refetch flash; it revalidates silently. Back/forward restores the previous scroll position and state.
+- **Delay the placeholder.** Show a route fallback only if the wait passes ~150-200 ms (`useTransition` keeps the old screen while the new one is near-ready; a delayed skeleton avoids the flash on fast loads). A skeleton that flashes for 50 ms reads as flicker, not as speed.
+- **Static assets are immutable.** Hashed filenames, `Cache-Control: public, max-age=31536000, immutable`, and the app shell cached so a returning user downloads nothing before the first frame.
+
+Verify with a trace, not by reading code: click every nav entry cold and warm, and there must be no blank content frame and no skeleton on a warm revisit (`/qa load`).
 
 ---
 
