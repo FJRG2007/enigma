@@ -78,6 +78,13 @@ The tsconfig is set once, at scaffold time, and every import in the project inhe
 - Avoid N+1 queries; batch data access (delegate query specifics to database-expert).
 - Return only the fields the client needs; avoid overfetching.
 - Paginate large collections (prefer keyset/seek pagination per database-expert); expose a cursor-based endpoint so the client can do virtualized infinite scroll or pagination (frontend-policy).
+- **Every collection a user can grow without limit is served as if it held billions** - the same latency for the first page of an empty account and of the largest one. That means, from the first version and unasked:
+  - A list endpoint takes `cursor` (opaque, encodes the sort key plus a unique tiebreaker), `limit` (defaulted and capped server-side, so a client cannot ask for a million), the filters and the sort, and answers `{ items, nextCursor }` (plus `prevCursor` when the client scrolls both ways). No total by default; an estimate or a maintained counter when the product shows one (database-expert).
+  - Search runs server-side over an index (full-text or trigram), with the same cursor contract - it is what a picker's built-in search field calls (frontend-policy). A "list all projects for the dropdown" endpoint is the defect, not a shortcut.
+  - Filter options are a facets endpoint (value plus count over the filtered set), never derived by the client from a loaded page.
+  - Bulk mutations ("delete the 12,408 matching", "archive all selected") take the FILTER plus excluded ids, not an id array, and run as an idempotent background job: return a job id at once, process in batches (database-expert), report progress, accept a cancel, and record a result summary. Never one request per row from the browser, never a single unbounded `UPDATE ... WHERE` inside the request.
+  - Export streams (a cursor-paged read written straight to the response or to object storage) or builds as a background job that notifies with a short-lived download link; it never loads the set into memory and never relies on a request staying open past the platform timeout.
+  - Every one of these is rate limited per account and authorized per row the same way the single-record endpoint is.
 - Do not block a whole response on one slow aggregate. Split independent data into separate endpoints, or fetch the parts in parallel server-side and return/stream each as it is ready, so the client can render progressively instead of waiting on the slowest query.
 
 ---

@@ -27,6 +27,19 @@ Run the production build when possible. With a performance trace and frame scree
 Targets: next screen's frame within ~100 ms of the click on a warm app, no blank content frame
 ever, no skeleton on a revisit, LCP 2.5 s and INP 200 ms on a cold load.
 
+6. **At scale.** Point the app at the largest account available, or seed one (tens of thousands
+   of rows in every list a user can grow), and repeat 1-5 against an empty account. Then, on a
+   throttled mobile profile (4x CPU), scroll each such list for a minute and take a heap snapshot
+   before and after: DOM nodes in the list must stay flat (only the rows in view rendered) and the
+   heap must plateau, not climb with every page. Open every picker over that data and type: it
+   must have a search field, the results must come from the server a page at a time, and the
+   chosen value must still show its label. Go into a record and back: same row, same filters, no
+   refetch from page one. "Select all" and export on the big account must run as a job, not hang.
+
+Targets: next screen's frame within ~100 ms of the click on a warm app, no blank content frame
+ever, no skeleton on a revisit, the same timings and frame rate on the largest account as on an
+empty one, LCP 2.5 s and INP 200 ms on a cold load.
+
 ## Usual causes and their fix
 
 - **A lazy screen with an empty fallback** (`<Suspense fallback={null}>`, `dynamic(..., { loading:
@@ -48,6 +61,12 @@ ever, no skeleton on a revisit, LCP 2.5 s and INP 200 ms on a cold load.
   reload or revisit skeletons again. Never persist money, auth or security reads.
 - **The skeleton flashes.** A placeholder that shows for 50 ms reads as flicker. Keep the old
   screen with a transition (`useTransition`) and show the fallback only past ~150-200 ms.
+- **The list grows with the session.** Every fetched page stays rendered and in memory, so an
+  hour of scrolling is thousands of nodes and a dead tab on a phone. Virtualize from the first
+  render and keep a window of pages (`virtual-list` primitive, or TanStack Query `maxPages` with
+  previous/next page params), refetching dropped pages by cursor on the way back.
+- **A picker with no search**, or one that loads every option and filters in the client. Use the
+  `select` primitive's remote mode (`load`): server search, paged, stale requests cancelled.
 - **Assets re-downloaded.** Hashed filenames with `Cache-Control: public, max-age=31536000,
   immutable`.
 
