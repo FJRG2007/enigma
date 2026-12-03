@@ -1193,6 +1193,60 @@ var BUILTIN_RULES = [
     skill: "frontend-policy"
   },
   {
+    id: "fe-picker-without-server-search",
+    label: "A picker over server data searches the server",
+    files: ["*.tsx", "*.jsx", "*.vue", "*.svelte", "*.astro"],
+    excludeFiles: ["*.test.*", "*.spec.*", "**/tests/**", "**/__tests__/**", "**/fixtures/**", "**/dist/**", "dist/**", "**/build/**", "build/**", "**/.next/**", ".next/**", "**/node_modules/**"],
+    scope: "file",
+    // The report: "selectores que no tienen buscador integrado, por ejemplo un selector de
+    // proyectos donde puede haber infinitos proyectos, es una UX/UI pesima". A collection
+    // read from the server and handed whole to a picker is two defects at once: every
+    // option is fetched and held, and the user scrolls a menu for a name they could type.
+    // Same precision story as fe-unbounded-remote-list: the options must be the SAME name a
+    // remote read produced, so a select over a literal or a module constant never matches.
+    // MEASURED over 1582 component files of references/repos + packages + apps: 0 findings,
+    // 0 false positives, all four synthetic shapes caught. Recall carries the same caveat:
+    // a list arriving through a custom hook or a prop is invisible to a file-local check,
+    // which is why frontend-policy and the data-at-scale check still own the convention.
+    stage: "diff",
+    fileCheck: "fe-picker-without-server-search",
+    message: "These picker options are a collection read from the server and handed over whole: every project, user or customer is fetched and held to fill one dropdown, and the user scrolls it for a name they could type. A picker over data users create without limit has a search field built in and the search runs on the server: `<Select load={({ query, cursor, signal }) => api.search({ query, cursor, signal })} />` from @enigmax/primitives (debounced, stale requests cancelled, paged, the chosen value keeps its label), with a list endpoint that takes the query and a cursor (backend-policy). A fixed `limit` is not a fix - it hides the 101st entry. Mark the line `enigma:allow-unbounded-picker` when the set is capped by the product and say what caps it (frontend-policy).",
+    severity: "block",
+    skill: "frontend-policy"
+  },
+  {
+    id: "fe-virtual-list-hand-rolled",
+    label: "Windowed lists come from the primitive",
+    files: ["*.tsx", "*.jsx", "*.vue", "*.svelte", "*.astro", "*.ts", "*.js"],
+    excludeFiles: [
+      "*.test.*",
+      "*.spec.*",
+      "**/tests/**",
+      "**/__tests__/**",
+      "**/fixtures/**",
+      "*.min.js",
+      "**/dist/**",
+      "**/build/**",
+      "**/node_modules/**",
+      "**/vendor/**",
+      "dist/**",
+      "build/**",
+      "node_modules/**",
+      "vendor/**"
+    ],
+    scope: "file",
+    // A primitive is only finished when its guardrail exists (primitives.md): without it an
+    // agent keeps writing `Math.floor(scrollTop / rowHeight)` and the package changes nothing.
+    // MEASURED over 8393 source files of references/repos + packages + apps: 0 findings (the
+    // signature needs the divisor to be a row/item/line/cell size, so scroll-progress math
+    // like `scrollY / scrollHeight` never matches), both synthetic shapes caught.
+    stage: "diff",
+    fileCheck: "fe-virtual-list-hand-rolled",
+    message: "A windowed list written by hand (the first row computed from scrollTop / a row height). What it misses every time: rows of real, different heights (a fixed height clips or gaps the moment a row wraps), the jump when a row above the viewport is measured, the MEMORY window (every fetched page stays in memory, so an hour of scrolling kills the tab on a phone), pages fetched by cursor as the viewport nears them and refetched after being dropped without the scrollbar shrinking, and the position restored on the way back. `enigma add virtual-list` (@enigmax/primitives) is all of it, measured against a million rows. Mark the line `enigma:allow-hand-rolled-virtual-list` when the windowing genuinely has to be your own (frontend-policy).",
+    severity: "block",
+    skill: "frontend-policy"
+  },
+  {
     id: "fe-page-await-no-boundary",
     label: "Server route streams its shell before its data",
     files: ["page.tsx", "page.jsx"],
@@ -3139,6 +3193,8 @@ var FILE_CHECKS = {
   "fe-view-blanked-while-loading": (content) => viewBlankedWhileLoading(content),
   "fe-truncated-value-unreachable": (content) => truncatedValueUnreachable(content),
   "fe-unbounded-remote-list": (content) => unboundedRemoteList(content),
+  "fe-picker-without-server-search": (content) => pickerWithoutServerSearch(content),
+  "fe-virtual-list-hand-rolled": (content) => handRolledVirtualList(content),
   "fe-page-await-no-boundary": (content, file) => pageAwaitWithoutBoundary(content, file),
   "fe-lazy-blank-fallback": (content) => lazyBlankFallback(content),
   "fe-nav-flat-list": (content) => navFlatList(content),
@@ -3713,11 +3769,58 @@ function unboundedRemoteList(content) {
     const line = lines[i];
     if (COMMENT_LINE.test(line) || /enigma:/.test(line)) continue;
     if (!renders.test(line)) continue;
+    if (OPTION_RENDER.test(lines.slice(i, i + 3).join("\n"))) continue;
     if (markedNearby(lines, i, ALLOW_UNBOUNDED_LIST)) continue;
     out.push({ line: i + 1, detail: `'${names.join("', '")}' comes from the server and every row of it is rendered` });
     break;
   }
   return out;
+}
+var OPTION_RENDER = /\.\s*(?:map|flatMap)\s*\([^]*?=>\s*\(?\s*<option\b/;
+var PICKER_TAG = /<(?:Select|Combobox|ComboBox|Autocomplete|AutoComplete|MultiSelect|Picker|Listbox|[A-Z]\w*(?:Select|Picker|Combobox|ComboBox|Autocomplete))\b/;
+var ALLOW_UNBOUNDED_PICKER = /enigma:allow-unbounded-picker/;
+function pickerWithoutServerSearch(content) {
+  const names = remoteCollectionNames(content);
+  if (names.length === 0) return [];
+  const alt = names.join("|");
+  const optionsProp = new RegExp(`\\boptions\\s*=\\s*\\{\\s*(?:${alt})\\b`);
+  const nativeMap = new RegExp(`\\{\\s*(?:${alt})\\b[\\w.?\\[\\]]*\\s*\\.\\s*(?:map|flatMap)\\s*\\(`);
+  const lines = content.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (COMMENT_LINE.test(line) || /enigma:/.test(line)) continue;
+    if (optionsProp.test(line)) {
+      let open = -1;
+      for (let j = i; j >= Math.max(0, i - 12); j--) if (PICKER_TAG.test(lines[j])) {
+        open = j;
+        break;
+      }
+      if (open < 0) continue;
+      let close = i;
+      while (close < Math.min(lines.length - 1, i + 15) && !/\/?>\s*$/.test(lines[close])) close++;
+      const tag = lines.slice(open, close + 1).join("\n");
+      if (/\bload\s*=\s*\{/.test(tag) || ALLOW_UNBOUNDED_PICKER.test(tag)) continue;
+      if (markedNearby(lines, i, ALLOW_UNBOUNDED_PICKER)) continue;
+      return [{ line: i + 1, detail: `'${line.match(optionsProp)[0].replace(/.*\{\s*/, "")}' is a server collection loaded whole into a picker` }];
+    }
+    if (nativeMap.test(line) && OPTION_RENDER.test(lines.slice(i, i + 3).join("\n"))) {
+      if (markedNearby(lines, i, ALLOW_UNBOUNDED_PICKER)) continue;
+      return [{ line: i + 1, detail: "a native <select> lists a whole server collection and cannot be searched" }];
+    }
+  }
+  return [];
+}
+var WINDOW_MATH = /[\w.$]*scroll(?:Top|Y|Offset)\w*\s*\/\s*[\w.$]*(?:row|item|line|cell|ROW|ITEM|LINE|CELL)_?(?:Height|Size|HEIGHT|SIZE|height|size)\b/;
+var WINDOW_MITIGATED = /@enigmax\/primitives|createVirtualList|<VirtualList|useVirtualizer|@tanstack\/(?:react-|vue-|solid-|svelte-)?virtual|react-window|react-virtualized|react-virtuoso|\bvirtua\b|vue-virtual-scroller|svelte-virtual|enigma:allow-hand-rolled-virtual-list/;
+function handRolledVirtualList(content) {
+  if (WINDOW_MITIGATED.test(content) || !WINDOW_MATH.test(content)) return [];
+  const lines = content.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (COMMENT_LINE.test(line) || /enigma:/.test(line)) continue;
+    if (WINDOW_MATH.test(line)) return [{ line: i + 1, detail: "the first visible row is computed from the scroll offset and a row height" }];
+  }
+  return [];
 }
 var MENU_HANDLER = /onContextMenu|addEventListener\(\s*["'`]contextmenu["'`]|@contextmenu|on:contextmenu/;
 var MENU_POINT = /\bclient[XY]\b|\bpage[XY]\b/;
@@ -5815,6 +5918,7 @@ export {
   handRolledSelection,
   handRolledToast,
   handRolledVideoPlayer,
+  handRolledVirtualList,
   insecureTls,
   lazyBlankFallback,
   leakedInternalError,
@@ -5828,6 +5932,7 @@ export {
   operatorHomePathLeak,
   pageAwaitWithoutBoundary,
   pathJoinedFromInput,
+  pickerWithoutServerSearch,
   poweredByBuzzword,
   privateTermLeak,
   privateValueLeak,

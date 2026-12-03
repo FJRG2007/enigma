@@ -1367,3 +1367,95 @@ test("fe-raw-img-over-component flags a content <img> only where the project alr
     expect(hits(lib, `<img\n  src={hero.url}\n  alt="Hero" // enigma:allow-raw-img\n/>`)).toEqual([]);
     expect(hits(lib, `<img\n  src={hero.url}\n  alt="The team"\n/>\n<span>logo</span>`).map((h) => h.line)).toEqual([1]);
 });
+
+// --- fe-picker-without-server-search -----------------------------------------------
+
+matrix("fe-picker-without-server-search", true, [
+    {
+        name: "every project fetched into the select primitive",
+        file: "src/ProjectPicker.tsx",
+        code: `export function ProjectPicker() {\n  const { data: projects } = useQuery({ queryKey: ["projects"], queryFn: listProjects });\n  return <Select options={projects ?? []} placeholder="Project" />;\n}`,
+    },
+    {
+        name: "a project's own wrapper, options on a later line",
+        file: "src/AssignUser.tsx",
+        code: `export function AssignUser() {\n  const { data: users } = useGetUsersQuery();\n  return (\n    <UserSelect\n      value={value}\n      options={users}\n      onChange={setValue}\n    />\n  );\n}`,
+    },
+    {
+        name: "native select over a fetched list, even with a limit",
+        file: "src/CustomerField.tsx",
+        code: `export function CustomerField() {\n  const { data: customers } = useQuery({ queryKey: ["customers"], queryFn: () => get({ limit: 100 }) });\n  return <select name="customer">{customers.map((c) => (\n    <option key={c.id} value={c.id}>{c.name}</option>\n  ))}</select>;\n}`,
+    },
+    {
+        name: "Select.Root from a server component's findMany",
+        file: "app/move/page.tsx",
+        code: `export default async function Page() {\n  const folders = await prisma.folder.findMany({ where: { ownerId } });\n  return <Select.Root options={folders}><Select.Trigger /></Select.Root>;\n}`,
+    },
+]);
+
+matrix("fe-picker-without-server-search", false, [
+    {
+        name: "remote select with load",
+        file: "src/ProjectPicker.tsx",
+        code: `export function ProjectPicker() {\n  const { data: recent } = useQuery({ queryKey: ["recent-projects"] });\n  return <Select options={recent} load={({ query, cursor, signal }) => searchProjects({ query, cursor, signal })} />;\n}`,
+    },
+    {
+        name: "options from a literal",
+        file: "src/Role.tsx",
+        code: `const ROLES = [{ value: "admin", label: "Admin" }];\nexport function Role() {\n  const { data: me } = useQuery({ queryKey: ["me"] });\n  return <Select options={ROLES} />;\n}`,
+    },
+    {
+        name: "options from a prop",
+        file: "src/Field.tsx",
+        code: `export function Field({ items }) {\n  return <Select options={items} />;\n}`,
+    },
+    {
+        name: "capped by the product, marked",
+        file: "src/Seat.tsx",
+        code: `export function Seat() {\n  const { data: seats } = useQuery({ queryKey: ["seats"] });\n  // enigma:allow-unbounded-picker - a plan has at most five seats\n  return <Select options={seats} />;\n}`,
+    },
+    {
+        name: "a table, not a picker, over a fetched list",
+        file: "src/Orders.tsx",
+        code: `export function Orders() {\n  const { data: orders } = useInfiniteQuery({ queryKey: ["orders"] });\n  return <DataTable options={orders} />;\n}`,
+    },
+]);
+
+test("fe-unbounded-remote-list leaves a native select's options to the picker rule", () => {
+    const code = `export function CustomerField() {\n  const { data: customers } = useQuery({ queryKey: ["customers"] });\n  return <select>{customers.map((c) => (\n    <option key={c.id}>{c.name}</option>\n  ))}</select>;\n}`;
+    expect(flagged("fe-unbounded-remote-list", "src/CustomerField.tsx", code)).toBe(false);
+    expect(flagged("fe-picker-without-server-search", "src/CustomerField.tsx", code)).toBe(true);
+});
+
+// --- fe-virtual-list-hand-rolled ---------------------------------------------------
+
+matrix("fe-virtual-list-hand-rolled", true, [
+    {
+        name: "start index from scrollTop and a fixed row height",
+        file: "src/BigList.tsx",
+        code: `const ROW_HEIGHT = 40;\nexport function BigList({ rows }) {\n  const [scrollTop, setScrollTop] = useState(0);\n  const start = Math.floor(scrollTop / ROW_HEIGHT);\n  return <div onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}>{rows.slice(start, start + 20).map((r) => <Row key={r.id} />)}</div>;\n}`,
+    },
+    {
+        name: "element.scrollTop divided by itemHeight",
+        file: "src/feed.ts",
+        code: `export function first(el: HTMLElement, itemHeight: number) {\n  return Math.floor(el.scrollTop / itemHeight);\n}`,
+    },
+]);
+
+matrix("fe-virtual-list-hand-rolled", false, [
+    {
+        name: "using the primitive",
+        file: "src/Users.tsx",
+        code: `import { VirtualList } from "@enigmax/primitives/react/virtual-list";\nconst pct = Math.floor(scrollTop / scrollHeight * 100);`,
+    },
+    {
+        name: "TanStack Virtual",
+        file: "src/Rows.tsx",
+        code: `import { useVirtualizer } from "@tanstack/react-virtual";\nconst start = Math.floor(scrollTop / rowHeight);`,
+    },
+    {
+        name: "scroll progress, not windowing",
+        file: "src/Progress.tsx",
+        code: "const progress = window.scrollY / (document.body.scrollHeight - innerHeight);",
+    },
+]);
