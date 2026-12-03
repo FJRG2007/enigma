@@ -562,6 +562,65 @@ property, and the docs site maps them onto its own palette in `global.css`.
 `className` on `<Select>` goes to the ROOT, not the trigger: the root is the element with a
 size and the trigger fills it. `triggerProps` dresses the button.
 
+### Remote options (`load`)
+
+A picker over data users create without limit (projects, users, customers) cannot be
+filled by fetching everything: every option held to fill one dropdown, and the user scrolls a
+menu for a name they could type. `load(query, cursor, signal) -> { options, next }` turns the
+select into a server search:
+
+- **The field is always on** (`isSearchable` is forced), whatever the option count.
+- **Opening asks at once, typing waits** `loadDebounce` (200 ms). A newer request aborts the
+  older and only the request that is still `pending` may write - the "slow answer to `pro`
+  lands on top of `project`" race, with a unit test.
+- **The server filtered, so the client does not.** `refilter` in remote mode shows the rows
+  as returned; matching them again would hide rows matched on a field the client cannot see.
+- **Pages append** as the list nears its end: the chunk sentinel doubles as the page
+  sentinel once every loaded row is rendered, and the keyboard asks too (`active` within
+  `OVERSCAN` of the end), because ArrowDown reaches the last row without scrolling.
+- **Bounded at `maxLoaded` (500).** Past it the panel stops and says "keep typing to narrow it
+  down" (`truncated`). Nobody scrolls a picker to row 2,000, and holding it costs a phone.
+- **The chosen option is kept apart** (`chosen` map, bounded by the selection), so the trigger
+  keeps its label after the page it came from is replaced. `options` in remote mode are the
+  rows shown before the first page AND where a value chosen earlier finds its label.
+- **First pages are cached per query** (20, oldest out), so retyping a query or reopening
+  paints at once and revalidates.
+- `empty` is never true while a page is on its way or failed; the panel shows a status row
+  (loading, failure with "Try again", truncated) instead of "Nothing matches".
+- Guardrail: `fe-picker-without-server-search` blocks `options={remoteCollection}` on a picker
+  with no `load`, and a native `<option>` map over one.
+
+## virtual-list
+
+A list over data that grows without limit, held to a fixed cost by three windows (see the
+header of `core/virtual-list.ts`): the DOM (rows in view + `overscan`, default one viewport),
+the memory (`maxPages` pages, default 8) and the network (one cursor request per page, only
+when the viewport nears it).
+
+- **Pages, not rows, are the unit of memory.** A dropped page keeps `{ cursor, next, count,
+  size }` and its rows' measured sizes are deleted. It is drawn as one gap of its remembered
+  height, so the scrollbar does not shrink, and fetched again by its own cursor when the
+  viewport reaches it. On arrival its rows are laid out at `size / count` each until measured,
+  so the total does not move and nothing below jumps.
+- **Heights are measured** by one ResizeObserver per component (made before any row exists,
+  each row unobserving itself on unmount - a detached node left observed is retained). A row
+  that changes size ABOVE the viewport is returned by `takeScrollAdjust()` and applied in a
+  layout effect before paint; `overflow-anchor: none` on the scroller, or the browser's own
+  scroll anchoring corrects the same change twice.
+- **Restore by row, not by pixel.** `restoreKey` saves a snapshot to sessionStorage on scroll
+  (throttled; a phone kills background tabs without `pagehide`) and on unmount. The pixel
+  `scrollTop` alone landed one row off in the browser test, because the rows above are laid
+  out at estimated heights again; the snapshot's `anchor` (first visible key + offset into
+  it) is aligned once its row is placed. The restored top is held in `pendingTop` until the
+  spacer is tall enough: set on mount, the browser clamps it to 0.
+- **Built in a layout effect, not during render**, so StrictMode's double effect does not
+  leave a destroyed instance; `resetKey` builds a fresh one (new filter, sort or query).
+- Rows are `role="listitem"` with `aria-posinset` and `aria-setsize` (-1 until the end is
+  known). Footer states: loading more, failure with retry, empty, end.
+- Measured in `test/virtual-list.spec.ts` against a million rows of four heights: 80 scrolls
+  to the end leave <= 6 pages / 300 items held and < 40 rows in the DOM; scrolling back
+  refetches page one by cursor with the row under the reader moving < 2 px; unmount and
+  remount lands on the same row.
 ## search
 
 The recipe kills WebKit's `::-webkit-search-cancel-button`. `<Input type="search">` renders

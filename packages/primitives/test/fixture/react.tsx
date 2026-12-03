@@ -4,6 +4,7 @@ import { Video } from "@/react/video";
 import { createRoot } from "react-dom/client";
 import { SearchPalette } from "@/react/palette";
 import { SelectionList } from "@/react/selection";
+import { VirtualList } from "@/react/virtual-list";
 // The Next entry, with next/link aliased to a stub at bundle time.
 import { Button as NextButton } from "@/next/index";
 import { Select, type SelectItem } from "@/react/select";
@@ -57,6 +58,10 @@ interface FixtureWindow extends Window {
     __menuLoads: number;
     __discarded: string[];
     __imageIndex: number;
+    __project: string;
+    __projectCalls: { query: string; cursor: string | null; }[];
+    __feed: { held: number; pages: number; count: number; } | null;
+    __feedCalls: (string | null)[];
 }
 
 const fixture = window as unknown as FixtureWindow;
@@ -68,6 +73,10 @@ fixture.__breach = null;
 fixture.__breachCalls = [];
 fixture.__selected = "";
 fixture.__country = "";
+fixture.__project = "";
+fixture.__projectCalls = [];
+fixture.__feed = null;
+fixture.__feedCalls = [];
 fixture.__guard = "";
 fixture.__stack = [];
 fixture.__presses = 0;
@@ -117,6 +126,61 @@ const COUNTRIES: SelectItem[] = [
  * Two hundred rows with an icon each - the case that made the panel slow to open, and the
  * one the list's window exists for.
  */
+/**
+ * A server holding 100,000 projects: filters by label, pages by cursor, answers after 30 ms,
+ * and honours the abort signal - the shape of the API a remote select is written against.
+ */
+const PROJECTS: SelectItem[] = Array.from({ length: 100_000 }, (_, index) => ({ value: `p${index}`, label: `Project ${index}` }));
+function loadProjects({ query, cursor, signal }: { query: string; cursor: string | null; signal: AbortSignal; }): Promise<{ options: SelectItem[]; next: string | null; }> {
+    fixture.__projectCalls.push({ query, cursor });
+    return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+            const needle = query.toLowerCase();
+            const matched = needle ? PROJECTS.filter((option) => option.label.toLowerCase().includes(needle)) : PROJECTS;
+            const start = cursor ? Number(cursor) : 0;
+            resolve({ options: matched.slice(start, start + 50), next: start + 50 < matched.length ? String(start + 50) : null });
+        }, 30);
+        signal.addEventListener("abort", () => { clearTimeout(timer); reject(new DOMException("aborted", "AbortError")); });
+    });
+}
+
+/** A million rows of four different heights, paged by cursor, answered after 20 ms. */
+interface FeedRow { id: string; n: number; }
+function loadFeed({ cursor, signal }: { cursor: string | null; signal: AbortSignal; }): Promise<{ items: FeedRow[]; next: string | null; }> {
+    fixture.__feedCalls.push(cursor);
+    return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+            const start = cursor ? Number(cursor) : 0;
+            const items = Array.from({ length: Math.min(50, 1_000_000 - start) }, (_, index) => ({ id: `f${start + index}`, n: start + index }));
+            resolve({ items, next: start + 50 < 1_000_000 ? String(start + 50) : null });
+        }, 20);
+        signal.addEventListener("abort", () => { clearTimeout(timer); reject(new DOMException("aborted", "AbortError")); });
+    });
+}
+
+function Feed(): React.ReactNode {
+    const [shown, setShown] = useState(true);
+    return (
+        <div data-testid="feed">
+            <button type="button" data-testid="feed-toggle" onClick={() => setShown((value) => !value)}>Toggle feed</button>
+            {shown && (
+                <VirtualList<FeedRow>
+                    load={loadFeed}
+                    getKey={(row) => row.id}
+                    estimateSize={50}
+                    maxPages={6}
+                    restoreKey="test:feed"
+                    aria-label="Feed"
+                    style={{ height: 400, width: 320 }}
+                    onStateChange={(state) => { fixture.__feed = { held: state.heldItems, pages: state.heldPages, count: state.count }; }}
+                >
+                    {(row) => <div data-testid="feed-row" style={{ height: 40 + (row.n % 4) * 15, borderBottom: "1px solid #ccc" }}>Row {row.n}</div>}
+                </VirtualList>
+            )}
+        </div>
+    );
+}
+
 const MANY: SelectItem[] = Array.from({ length: 200 }, (_, index) => ({
     value: `row-${index}`,
     label: `Row ${index}`,
@@ -520,6 +584,14 @@ function Form(): React.ReactNode {
                     wrapperProps={{ style: { width: 320, height: 180 } }}
                 />
             </div>
+
+            {/* Options the user can create without limit: searched and paged on the server. */}
+            <div data-testid="remote">
+                <Select options={[]} load={loadProjects} loadDebounce={50} placeholder="Project" onValueChange={(value) => { fixture.__project = value; }} />
+            </div>
+
+            {/* A million rows: the DOM, the memory and the requests all held to a window. */}
+            <Feed />
 
             <SearchPalette
                 items={DOCS}

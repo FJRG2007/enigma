@@ -687,7 +687,7 @@
     {
       "name": "select",
       "title": "Select",
-      "description": "A listbox that replaces the native select: icons and a second line on an option, rows that cannot be chosen, one value or many with removable tags, groups, a filter that appears on its own once the list is long enough (fuzzy with Fuse.js, plain without it), typeahead and the full keyboard, a hidden field so a plain form still posts it, and a long list rendered a window at a time. It brings its own theme - an unstyled popup is transparent text over the page rather than a plain-looking control.",
+      "description": "A listbox that replaces the native select: icons and a second line on an option, rows that cannot be chosen, one value or many with removable tags, groups, a filter that appears on its own once the list is long enough (fuzzy with Fuse.js, plain without it), typeahead and the full keyboard, a hidden field so a plain form still posts it, a long list rendered a window at a time, and a remote mode for options the user can create without limit: the search runs on the server, debounced, with stale requests cancelled, results arrive a page at a time and the panel never holds more than it should. It brings its own theme - an unstyled popup is transparent text over the page rather than a plain-looking control.",
       "targets": [
         "react"
       ],
@@ -845,6 +845,55 @@
       "recipes": [
         "css"
       ]
+    },
+    {
+      "name": "virtual-list",
+      "title": "Virtual list",
+      "description": "A list over data that grows without limit - users, projects, orders, a feed. Only the rows in view are in the document, only a window of pages is held in memory, pages arrive by cursor as the viewport nears them, and a page dropped far behind keeps its height and comes back by its cursor without the scroll jumping. Rows are measured, not assumed, and going back to the list lands on the row you left.",
+      "targets": [
+        "react"
+      ],
+      "entry": {
+        "react": "@enigmax/primitives/react/virtual-list"
+      },
+      "exports": {
+        "react": [
+          "VirtualList",
+          "createVirtualList"
+        ]
+      },
+      "files": [
+        {
+          "path": "src/core/virtual-list.ts",
+          "dest": "virtual-list/virtual-list.ts",
+          "targets": [
+            "react"
+          ]
+        },
+        {
+          "path": "src/react/virtual-list.tsx",
+          "dest": "virtual-list/index.tsx",
+          "main": true,
+          "targets": [
+            "react"
+          ],
+          "rewrite": {
+            "@/core/virtual-list": "./virtual-list"
+          }
+        }
+      ],
+      "styles": false,
+      "themeHooks": [
+        "[data-enigma-virtual-list]",
+        "[data-enigma-virtual-list][data-empty]",
+        "[data-enigma-virtual-row]",
+        "[data-enigma-virtual-gap]",
+        "[data-enigma-virtual-gap][data-loading]",
+        "[data-enigma-virtual-status]",
+        "[data-enigma-virtual-retry]"
+      ],
+      "docs": "docs/notes/primitives.md#virtual-list",
+      "source": "src/core/virtual-list.ts"
     },
     {
       "name": "context-menu",

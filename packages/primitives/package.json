@@ -81,6 +81,10 @@
       "types": "./dist/react/slot.d.ts",
       "import": "./dist/react/slot.js"
     },
+    "./react/virtual-list": {
+      "types": "./dist/react/virtual-list.d.ts",
+      "import": "./dist/react/virtual-list.js"
+    },
     "./registry.json": "./registry.json",
     "./search": {
       "types": "./dist/search/index.d.ts",

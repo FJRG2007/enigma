@@ -93,4 +93,4 @@ export * from "@/react/select/root";
 export { useSelectContext, type SelectItem, type SelectContextValue } from "@/react/select/context";
 export { SELECT_STYLES } from "@/react/select/styles";
 export { createSelect, SELECT_SEARCH_KEYS } from "@/core/select";
-export type { SelectOption, SelectOptions, SelectState, SelectInstance, SelectMoveKey } from "@/core/select";
+export type { SelectOption, SelectOptions, SelectState, SelectInstance, SelectMoveKey, SelectLoader, SelectLoadRequest, SelectPage } from "@/core/select";

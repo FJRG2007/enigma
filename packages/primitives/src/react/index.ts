@@ -193,3 +193,6 @@ export { parseShortcut, matchesShortcut, shortcutTokens, shortcutText, isApplePl
 
 export { Image, type ImageProps, type ImageItem, type ImageSource, type ImageLabels, type ImageMenuOptions, type ZoomOptions } from "@/react/image";
 export { Video, type VideoProps, type VideoSource, type VideoTrack, type VideoControls, type VideoLabels } from "@/react/video";
+export { VirtualList, type VirtualListProps } from "@/react/virtual-list";
+export type { VirtualState, VirtualLoader, VirtualLoadRequest, VirtualPage, VirtualSnapshot } from "@/core/virtual-list";
+export type { SelectLoader, SelectLoadRequest, SelectPage } from "@/core/select";

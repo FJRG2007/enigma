@@ -35,6 +35,27 @@ export interface SelectOption {
     keywords?: string[];
 }
 
+/** One page of a remote select's results. `next` is the cursor for the page after it, or null at the end. */
+export interface SelectPage {
+    options: SelectOption[];
+    next?: string | null;
+}
+
+/** What a remote select asks the server for: the query, the page, and a signal that aborts a stale request. */
+export interface SelectLoadRequest {
+    query: string;
+    /** Null for the first page. */
+    cursor: string | null;
+    signal: AbortSignal;
+}
+
+/**
+ * Where a remote select's options come from. Called with an empty query when the panel opens
+ * (recent or pinned rows), then on every query after the debounce, then once per page as the
+ * list nears its end. Filtering is the server's: nothing is filtered again in the client.
+ */
+export type SelectLoader = (request: SelectLoadRequest) => Promise<SelectPage>;
+
 /** The fields the filter reads when the caller does not say. */
 export const SELECT_SEARCH_KEYS = ["label", "description", "group", "keywords"];
 
@@ -60,6 +81,21 @@ export interface SelectOptions {
      * widen it back by hand.
      */
     onValueChange?: (value: string | string[], options: SelectOption[]) => void;
+    /**
+     * Options the user can create without limit (projects, users, customers) come from the
+     * server, a page at a time, searched there. With `load` set the search field is always on,
+     * `options` becomes what shows before the first page arrives and the source of labels for
+     * a value chosen earlier, and the panel never holds more than `maxLoaded` rows.
+     */
+    load?: SelectLoader;
+    /** ms between the last keystroke and the request. Default 200. Opening the panel does not wait. */
+    loadDebounce?: number;
+    /**
+     * The most rows a remote panel holds. Past it the list stops loading and asks for a more
+     * precise query: nobody scrolls a picker to row 2,000, and holding it costs memory on a phone.
+     * Default 500.
+     */
+    maxLoaded?: number;
 }
 
 export interface SelectState {
@@ -74,8 +110,16 @@ export interface SelectState {
     /** The chosen values, always as a list - `multiple` decides what is reported outwards. */
     value: string[];
     multiple: boolean;
-    /** True when a filter is running and matched nothing. */
+    /** True when a filter is running and matched nothing. Never true while a remote page is on its way. */
     empty: boolean;
+    /** A remote page is on its way. */
+    loading: boolean;
+    /** The last remote request failed; `retry()` runs it again. */
+    failed: boolean;
+    /** The server has more rows for this query and the panel has room for them. */
+    hasMore: boolean;
+    /** The panel holds `maxLoaded` rows and stopped: the query has to narrow. */
+    truncated: boolean;
 }
 
 export interface SelectInstance {
@@ -95,6 +139,10 @@ export interface SelectInstance {
     clear(): void;
     /** Jump to the row starting with what was typed, the way a native select does. */
     typeahead(character: string): void;
+    /** Remote only: fetch the next page of the current query. A no-op at the end or mid-request. */
+    loadMore(): void;
+    /** Remote only: run the failed request again. */
+    retry(): void;
     update(options: Partial<SelectOptions>): void;
     subscribe(listener: (state: SelectState) => void): () => void;
     destroy(): void;
@@ -103,6 +151,10 @@ export interface SelectInstance {
 export type SelectMoveKey = "ArrowDown" | "ArrowUp" | "Home" | "End" | "PageDown" | "PageUp";
 
 const PAGE = 5;
+const LOAD_DEBOUNCE = 200;
+const MAX_LOADED = 500;
+/** First pages remembered per query, so reopening or retyping a query paints at once. */
+const QUERY_CACHE = 20;
 
 /** "Perú" must be reachable by typing "peru" - here as in the search core. */
 function fold(value: string): string {
@@ -134,6 +186,10 @@ function sameState(left: SelectState, right: SelectState): boolean {
         && left.active === right.active
         && left.multiple === right.multiple
         && left.empty === right.empty
+        && left.loading === right.loading
+        && left.failed === right.failed
+        && left.hasMore === right.hasMore
+        && left.truncated === right.truncated
         && sameValues(left.value, right.value)
         && sameRows(left.visible, right.visible)
         && sameRows(left.selected, right.selected);
@@ -152,6 +208,22 @@ export function createSelect(options: SelectOptions = {}): SelectInstance {
     let destroyed = false;
     const listeners = new Set<(state: SelectState) => void>();
 
+    // Remote mode. `rows` is what the server returned for the current query (null until the
+    // first page lands, when the seeds in `all` show instead); `chosen` keeps the option of
+    // every selected value, so a label survives the page it came from being replaced. Both are
+    // bounded: `rows` by maxLoaded, `chosen` by the selection itself.
+    let rows: SelectOption[] | null = null;
+    let cursor: string | null = null;
+    let hasMore = false;
+    let loading = false;
+    let failed = false;
+    /** Whether the request that failed was a next page, so a retry asks for that page again. */
+    let failedAppend = false;
+    let pending: AbortController | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const chosen = new Map<string, SelectOption>();
+    const firstPages = new Map<string, SelectPage>();
+
     // One engine, built once and updated: it indexes on construction, so rebuilding it per
     // keystroke would re-index the whole list on every letter.
     const engine: SearchInstance<SelectOption> = createSearch<SelectOption>({
@@ -168,8 +240,29 @@ export function createSelect(options: SelectOptions = {}): SelectInstance {
         empty: "all"
     });
 
+    function remote(): boolean {
+        return Boolean(opts.load);
+    }
+
+    function maxLoaded(): number {
+        return Math.max(1, opts.maxLoaded ?? MAX_LOADED);
+    }
+
     function optionOf(candidate: string): SelectOption | undefined {
-        return all.find((option) => option.value === candidate);
+        const local = all.find((option) => option.value === candidate);
+        if (!remote()) return local;
+        return rows?.find((option) => option.value === candidate) ?? chosen.get(candidate) ?? local;
+    }
+
+    /** Remote: remember the option behind every chosen value, forget the rest. */
+    function keepChosen(): void {
+        if (!remote()) return;
+        for (const key of [...chosen.keys()]) if (!value.includes(key)) chosen.delete(key);
+        for (const key of value) {
+            if (chosen.has(key)) continue;
+            const option = rows?.find((row) => row.value === key) ?? all.find((row) => row.value === key);
+            if (option) chosen.set(key, option);
+        }
     }
 
     function selectedOptions(): SelectOption[] {
@@ -187,7 +280,11 @@ export function createSelect(options: SelectOptions = {}): SelectInstance {
             selected: selectedOptions(),
             value: [...value],
             multiple: Boolean(opts.multiple),
-            empty: visible.length === 0
+            empty: visible.length === 0 && !loading && !failed,
+            loading,
+            failed,
+            hasMore: hasMore && !truncated(),
+            truncated: truncated()
         };
     }
 
@@ -217,7 +314,89 @@ export function createSelect(options: SelectOptions = {}): SelectInstance {
     /** The option the highlight is on, so a filter can put it back where it was. */
     let lastActive: SelectOption | undefined;
 
+    function truncated(): boolean {
+        return remote() && hasMore && (rows?.length ?? 0) >= maxLoaded();
+    }
+
+    function stopLoading(): void {
+        if (timer) { clearTimeout(timer); timer = null; }
+        pending?.abort();
+        pending = null;
+        loading = false;
+    }
+
+    function remember(key: string, page: SelectPage): void {
+        firstPages.delete(key);
+        firstPages.set(key, page);
+        // Oldest first out: a Map iterates in insertion order and remember() reinserts.
+        while (firstPages.size > QUERY_CACHE) firstPages.delete(firstPages.keys().next().value as string);
+    }
+
+    /**
+     * One request at a time. A newer one aborts the older, so a slow answer to "pro" can never
+     * land on top of the answer to "project" - the race every hand-rolled async select has.
+     */
+    function request(append: boolean): void {
+        const load = opts.load;
+        if (!load || destroyed) return;
+        if (timer) { clearTimeout(timer); timer = null; }
+        pending?.abort();
+        const controller = new AbortController();
+        pending = controller;
+        const asked = query.trim();
+        loading = true;
+        failed = false;
+        emit();
+        load({ query: asked, cursor: append ? cursor : null, signal: controller.signal }).then((page) => {
+            if (controller.signal.aborted || destroyed || pending !== controller) return;
+            pending = null;
+            loading = false;
+            const incoming = Array.isArray(page?.options) ? page.options : [];
+            const merged = append && rows ? [...rows, ...incoming] : incoming;
+            rows = merged.slice(0, maxLoaded());
+            cursor = page?.next ?? null;
+            hasMore = cursor !== null;
+            if (!append) remember(asked, { options: rows, next: cursor });
+            keepChosen();
+            refilter();
+            emit();
+        }, () => {
+            if (controller.signal.aborted || destroyed || pending !== controller) return;
+            pending = null;
+            loading = false;
+            failed = true;
+            failedAppend = append;
+            emit();
+        });
+    }
+
+    /** Paint the cached first page for the query at once, then ask the server again. */
+    function queryChanged(immediate: boolean): void {
+        const cached = firstPages.get(query.trim());
+        if (cached) {
+            rows = cached.options;
+            cursor = cached.next ?? null;
+            hasMore = cursor !== null;
+        }
+        if (immediate) { request(false); return; }
+        if (timer) clearTimeout(timer);
+        pending?.abort();
+        pending = null;
+        loading = true;
+        failed = false;
+        timer = setTimeout(() => { timer = null; request(false); }, Math.max(0, opts.loadDebounce ?? LOAD_DEBOUNCE));
+    }
+
     function refilter(): void {
+        if (remote()) {
+            // The server already filtered. Matching again here would hide rows it matched on a
+            // field the client cannot see.
+            visible = [...(rows ?? all)];
+            const kept = active >= 0 ? visible.findIndex((option) => option === lastActive) : -1;
+            active = kept >= 0 && !visible[kept]?.disabled ? kept : enabledIndex(0, 1);
+            lastActive = visible[active];
+            return;
+        }
         visible = opts.searchable && query.trim()
             ? engine.searchNow(query).map((match) => match.item)
             : [...all];
@@ -238,6 +417,7 @@ export function createSelect(options: SelectOptions = {}): SelectInstance {
         return opts.closeOnSelect ?? !opts.multiple;
     }
 
+    keepChosen();
     refilter();
 
     return {
@@ -250,6 +430,11 @@ export function createSelect(options: SelectOptions = {}): SelectInstance {
                 // Opening starts clean and lands on what is already chosen: a select that
                 // reopens on the first row makes you find your own value again.
                 query = "";
+                if (remote()) {
+                    rows = null;
+                    hasMore = false;
+                    queryChanged(true);
+                }
                 refilter();
                 const chosen = value[0] ? visible.findIndex((option) => option.value === value[0]) : -1;
                 active = chosen >= 0 && !visible[chosen]?.disabled ? chosen : enabledIndex(0, 1);
@@ -257,6 +442,7 @@ export function createSelect(options: SelectOptions = {}): SelectInstance {
             } else {
                 query = "";
                 typed = "";
+                if (remote()) stopLoading();
                 refilter();
             }
             emit();
@@ -266,7 +452,9 @@ export function createSelect(options: SelectOptions = {}): SelectInstance {
 
         setQuery(next: string) {
             if (destroyed) return;
+            if (remote() && next === query) return;
             query = next;
+            if (remote()) queryChanged(false);
             refilter();
             emit();
         },
@@ -313,10 +501,12 @@ export function createSelect(options: SelectOptions = {}): SelectInstance {
                 value = [next];
             }
 
+            keepChosen();
             reportValue();
             if (closesOnSelect()) {
                 open = false;
                 query = "";
+                if (remote()) stopLoading();
                 refilter();
             }
             emit();
@@ -330,6 +520,7 @@ export function createSelect(options: SelectOptions = {}): SelectInstance {
         remove(next: string) {
             if (destroyed || !value.includes(next)) return;
             value = value.filter((entry) => entry !== next);
+            keepChosen();
             reportValue();
             emit();
         },
@@ -337,6 +528,7 @@ export function createSelect(options: SelectOptions = {}): SelectInstance {
         clear() {
             if (destroyed || value.length === 0) return;
             value = [];
+            keepChosen();
             reportValue();
             emit();
         },
@@ -373,6 +565,8 @@ export function createSelect(options: SelectOptions = {}): SelectInstance {
             opts = { ...opts, ...next };
             if (hadOptions) all = next.options ?? [];
             if (next.value !== undefined) value = toList(next.value);
+            if ("load" in next && !next.load) { stopLoading(); rows = null; hasMore = false; failed = false; }
+            keepChosen();
             if (hadOptions || next.searchKeys || next.fuse || next.fuseOptions || next.matcher) {
                 engine.update({
                     items: all,
@@ -390,6 +584,16 @@ export function createSelect(options: SelectOptions = {}): SelectInstance {
             if (!sameState(before, snapshot())) emit();
         },
 
+        loadMore() {
+            if (destroyed || !remote() || loading || !hasMore || truncated()) return;
+            request(true);
+        },
+
+        retry() {
+            if (destroyed || !remote() || !failed) return;
+            request(failedAppend);
+        },
+
         subscribe(listener) {
             listeners.add(listener);
             return () => { listeners.delete(listener); };
@@ -397,6 +601,7 @@ export function createSelect(options: SelectOptions = {}): SelectInstance {
 
         destroy() {
             destroyed = true;
+            stopLoading();
             listeners.clear();
             engine.destroy();
         }

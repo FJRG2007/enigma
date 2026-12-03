@@ -221,3 +221,144 @@ test("every row disabled leaves the highlight nowhere rather than spinning", () 
     select.move("ArrowDown");
     assert.equal(select.state.active, -1);
 });
+
+/** A fake server over 10,000 projects: filters by label, pages by an offset cursor, counts calls. */
+function projectServer({ total = 10_000, pageSize = 50, delay = 0, fail = () => false } = {}) {
+    const all = Array.from({ length: total }, (_, index) => ({ value: `p${index}`, label: `Project ${index}` }));
+    const calls = [];
+    const load = ({ query, cursor, signal }) => {
+        calls.push({ query, cursor });
+        return new Promise((resolve, reject) => {
+            const answer = () => {
+                if (signal.aborted) return reject(new DOMException("aborted", "AbortError"));
+                if (fail({ query, cursor })) return reject(new Error("boom"));
+                const matched = all.filter((option) => option.label.toLowerCase().includes(query.toLowerCase()));
+                const start = cursor ? Number(cursor) : 0;
+                const options = matched.slice(start, start + pageSize);
+                resolve({ options, next: start + pageSize < matched.length ? String(start + pageSize) : null });
+            };
+            delay ? setTimeout(answer, delay) : queueMicrotask(answer);
+        });
+    };
+    return { load, calls };
+}
+
+const settle = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test("remote: opening loads the first page at once, without the debounce", async () => {
+    const server = projectServer();
+    const select = createSelect({ load: server.load, loadDebounce: 1000 });
+    select.setOpen(true);
+    assert.equal(select.state.loading, true);
+    assert.equal(select.state.empty, false, "a page on its way is not an empty result");
+    await settle();
+    assert.equal(select.state.visible.length, 50);
+    assert.equal(select.state.hasMore, true);
+    assert.deepEqual(server.calls, [{ query: "", cursor: null }]);
+});
+
+test("remote: typing is debounced, the server filters, the client does not filter again", async () => {
+    const server = projectServer();
+    const select = createSelect({ load: server.load, loadDebounce: 20, matcher: () => false });
+    select.setOpen(true);
+    await settle();
+    select.setQuery("9");
+    select.setQuery("99");
+    select.setQuery("999");
+    assert.equal(server.calls.length, 1, "nothing sent while typing");
+    await settle(40);
+    assert.deepEqual(server.calls.at(-1), { query: "999", cursor: null });
+    assert.equal(server.calls.length, 2, "one request for the whole word");
+    assert.ok(select.state.visible.every((option) => option.label.includes("999")));
+    assert.ok(select.state.visible.length > 0, "a local matcher that rejects everything is ignored in remote mode");
+});
+
+test("remote: a slow answer to an older query never lands over a newer one", async () => {
+    let slow = true;
+    const base = projectServer();
+    const load = (request) => {
+        const wait = slow ? 60 : 0;
+        slow = false;
+        return new Promise((resolve, reject) => setTimeout(() => base.load(request).then(resolve, reject), wait));
+    };
+    const select = createSelect({ load, loadDebounce: 0 });
+    select.setOpen(true);          // slow request for ""
+    select.setQuery("Project 42"); // fast request
+    await settle(100);
+    assert.ok(select.state.visible.every((option) => option.label.includes("Project 42")), "the stale page was dropped");
+});
+
+test("remote: pages append, stop at the end, and the panel is capped at maxLoaded", async () => {
+    const server = projectServer({ total: 120, pageSize: 50 });
+    const select = createSelect({ load: server.load });
+    select.setOpen(true);
+    await settle();
+    select.loadMore();
+    select.loadMore(); // mid-request: ignored
+    await settle();
+    assert.equal(select.state.visible.length, 100);
+    select.loadMore();
+    await settle();
+    assert.equal(select.state.visible.length, 120);
+    assert.equal(select.state.hasMore, false);
+    assert.equal(server.calls.length, 3);
+
+    const capped = createSelect({ load: projectServer().load, maxLoaded: 80 });
+    capped.setOpen(true);
+    await settle();
+    capped.loadMore();
+    await settle();
+    assert.equal(capped.state.visible.length, 80, "never more rows than the cap");
+    assert.equal(capped.state.truncated, true);
+    assert.equal(capped.state.hasMore, false, "a truncated panel stops asking");
+});
+
+test("remote: the chosen value keeps its label after its page is gone", async () => {
+    const server = projectServer();
+    const select = createSelect({ load: server.load, loadDebounce: 0 });
+    select.setOpen(true);
+    await settle();
+    select.select("p7");
+    select.setOpen(true);
+    select.setQuery("Project 9999");
+    await settle(10);
+    assert.ok(!select.state.visible.some((option) => option.value === "p7"));
+    assert.deepEqual(select.state.selected.map((option) => option.label), ["Project 7"]);
+
+    const seeded = createSelect({ load: server.load, value: "p5000", options: [{ value: "p5000", label: "Project 5000" }] });
+    assert.deepEqual(seeded.state.selected.map((option) => option.label), ["Project 5000"], "a value chosen earlier takes its label from the seeds");
+});
+
+test("remote: a failure is reported and retry asks for the same page again", async () => {
+    let failing = true;
+    const server = projectServer({ fail: ({ cursor }) => failing && cursor === "50" });
+    const select = createSelect({ load: server.load });
+    select.setOpen(true);
+    await settle();
+    select.loadMore();
+    await settle();
+    assert.equal(select.state.failed, true);
+    assert.equal(select.state.loading, false);
+    assert.equal(select.state.visible.length, 50, "what was loaded stays");
+    failing = false;
+    select.retry();
+    await settle();
+    assert.equal(select.state.failed, false);
+    assert.equal(select.state.visible.length, 100);
+    assert.equal(server.calls.at(-1).cursor, "50");
+});
+
+test("remote: a query typed before paints its cached first page at once", async () => {
+    const server = projectServer();
+    const select = createSelect({ load: server.load, loadDebounce: 50 });
+    select.setOpen(true);
+    await settle();
+    select.setQuery("12");
+    await settle(70);
+    const first = select.state.visible.map((option) => option.value);
+    select.setQuery("123");
+    await settle(70);
+    select.setQuery("12");
+    assert.deepEqual(select.state.visible.map((option) => option.value), first, "no wait for a query already answered");
+    select.destroy();
+});

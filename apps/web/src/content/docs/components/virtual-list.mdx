@@ -1,0 +1,82 @@
+---
+title: Virtual list
+description: A list over data that never stops growing - only the rows in view are drawn, only a few pages are kept, and coming back lands on the row you left.
+group: Data
+order: 30
+space: components
+---
+import Installation from "../../../components/Installation.astro";
+
+Users, orders, messages, files, a feed: lists people keep adding to. Rendering every row gets
+slower with each page, and keeping every page in memory is what makes a phone tab die after
+ten minutes of scrolling. `VirtualList` costs the same on the first page and on the
+ten-thousandth.
+
+## Usage
+
+```tsx
+import { VirtualList } from "@enigmax/primitives/react/virtual-list";
+
+<VirtualList
+    load={({ cursor, signal }) => api.users.list({ cursor, signal })}
+    getKey={(user) => user.id}
+    resetKey={filters}
+    restoreKey={`users?${filters}`}
+    aria-label="Users"
+    style={{ height: "100%" }}
+>
+    {(user) => <UserRow user={user} />}
+</VirtualList>
+```
+
+`load` answers `{ items, next }`, where `next` is the cursor for the following page or
+`null` at the end - the shape of any keyset-paged endpoint. The list scrolls inside its own
+element, so give it a height or a flex parent that has one.
+
+## What stays bounded
+
+- **What is drawn.** The rows in view plus one viewport above and below (`overscan`). Rows are
+  measured once drawn, so they can be any height and change it; a row that grows above the
+  viewport does not push the one you are reading.
+- **What is kept.** Eight pages (`maxPages`). A page left far behind is dropped but keeps its
+  height, so the scrollbar does not shrink; scrolling back fetches it again by its cursor.
+- **What is asked for.** One request per page, only when the viewport nears it.
+
+## Coming back
+
+With `restoreKey`, leaving for a record and returning puts the reader on the same row, not at
+the top: the position is saved as you scroll and the pages in view are fetched again. Put the
+filters in the key, and change `resetKey` when the filters, the sort or the search change to
+start again from the first page.
+
+## States
+
+`empty` when the first page has nothing, `loadingMore` while the next page is on its way,
+`failed` with a retry, `end` once the last page is in, and `placeholder` for the space of a
+page being fetched again. Rows carry `role="listitem"` with their position, so a screen reader
+counts them.
+
+## Installation
+
+<Installation item="virtual-list" pkg="@enigmax/primitives" entry="@enigmax/primitives/react/virtual-list">
+    <div slot="manual">
+
+No stylesheet: the list sets only what the behaviour needs (`overflow-y`, `position`,
+`overflow-anchor: none`). Style `[data-enigma-virtual-row]`, `[data-enigma-virtual-gap]` and
+`[data-enigma-virtual-status]` like anything else.
+
+    </div>
+</Installation>
+
+| Prop | |
+| --- | --- |
+| `load` | `({ cursor, signal }) => Promise<{ items, next }>` |
+| `getKey` | A stable key per item, unique in the whole list |
+| `children` | `(item, index) => ReactNode` |
+| `estimateSize` | px a row is assumed to take until measured. Default 48 |
+| `overscan` | px drawn beyond each edge. Default one viewport |
+| `maxPages` | Pages kept in memory. Default 8 |
+| `resetKey` | Change it to start again from the first page |
+| `restoreKey` | Save and restore the position under this key |
+| `empty`, `loadingMore`, `failed`, `end`, `placeholder` | The states |
+| `onStateChange` | Count, pages held, whether more is coming |

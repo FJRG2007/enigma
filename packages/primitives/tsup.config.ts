@@ -34,7 +34,8 @@ const REACT_ENTRIES = {
     "react/network": "src/react/use-network-state.ts",
     "react/notifications": "src/react/use-notifications.ts",
     "react/relative-time": "src/react/relative-time.ts",
-    "react/slot": "src/react/slot.tsx"
+    "react/slot": "src/react/slot.tsx",
+    "react/virtual-list": "src/react/virtual-list.tsx"
 };
 
 /**

@@ -81,6 +81,31 @@ row that is not there. `chunk={Infinity}` on `Select.List` renders the lot.
 
 Icons are images: `<Flag>` already asks the browser to defer the ones off screen.
 
+## Options that never stop growing
+
+Projects, users, customers, repositories: anything people keep creating cannot be fetched
+whole to fill a dropdown, and a picker over it without a search field is a menu people scroll
+for a name they could type. Give the select a `load` and the search runs on the server:
+
+```tsx
+<Select
+    options={recentProjects}
+    load={({ query, cursor, signal }) => api.projects.search({ query, cursor, signal })}
+    value={projectId}
+    onValueChange={setProjectId}
+    placeholder="Project"
+/>
+```
+
+`load` answers `{ options, next }`, where `next` is the cursor for the following page or
+`null`. The search field is always there, typing waits 200 ms (`loadDebounce`) and cancels the
+request it replaces, pages arrive as the list scrolls or the arrow keys reach its end, and a
+query typed before paints its first page at once. The panel holds at most 500 rows
+(`maxLoaded`); past that it asks for a more precise query instead of loading forever.
+
+`options` is what shows before the first page lands, and where a value chosen earlier finds
+its label, so pass the selected option there when the page opens on a saved value.
+
 ## What it gives back
 
 | | |
@@ -164,6 +189,9 @@ brand is a handful of declarations and no selectors:
 | `onValueChange` | `(value, option)` - a string and an option, or a list of each |
 | `multiple` | Many values, tags on the trigger, and the panel stays open |
 | `searchable` | `"auto"` (eight rows or more), `true`, `false` |
+| `load` | `({ query, cursor, signal }) => Promise<{ options, next }>` - options searched and paged on the server; the field is always on |
+| `loadDebounce` | ms between the last keystroke and the request. Default 200 |
+| `maxLoaded` | Most rows the panel holds before it asks for a narrower query. Default 500 |
 | `fuse` / `fuseOptions` / `matcher` | The filter, exactly as the search component takes them |
 | `tags` / `maxTags` | Removable tags, and how many before the rest collapse into `+N` |
 | `clearable` | A × that takes the caret's place while the control is hovered or focused |

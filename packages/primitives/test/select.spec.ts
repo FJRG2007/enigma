@@ -17,6 +17,8 @@ interface FixtureWindow extends Window {
     __stack: string[];
     __renders: number;
     __rows: number;
+    __project: string;
+    __projectCalls: { query: string; cursor: string | null; }[];
 }
 
 const single = '[data-testid="country"]';
@@ -368,5 +370,51 @@ test.describe("Select", () => {
         await expect(loading.locator(trigger)).toHaveAttribute("aria-busy", "true");
         await loading.locator(trigger).click({ force: true });
         await expect(loading.locator(content)).toHaveCount(0);
+    });
+});
+
+test.describe("remote options", () => {
+    const remote = '[data-testid="remote"]';
+
+    test("a picker over 100,000 projects has a search field and asks the server, a page at a time", async ({ page }) => {
+        await open(page);
+        await at(page, remote, trigger).click();
+        await expect(page.locator(`${content} ${search}`)).toBeVisible();
+        await expect(page.locator(`${content} ${options}`)).toHaveCount(40); // first page, rendered a chunk at a time
+        expect(await read(page, "__projectCalls")).toEqual([{ query: "", cursor: null }]);
+
+        await page.locator(`${content} ${search}`).pressSequentially("99999", { delay: 10 });
+        await expect(page.locator(`${content} ${options}`)).toHaveCount(1);
+        await expect(page.locator(`${content} ${options}`).first()).toHaveText(/Project 99999/);
+        const calls = await read(page, "__projectCalls");
+        expect(calls.at(-1)).toEqual({ query: "99999", cursor: null });
+        expect(calls.length).toBeLessThan(4); // debounced, not one request per letter
+
+        await page.keyboard.press("Enter");
+        await expect.poll(() => read(page, "__project")).toBe("p99999");
+        await expect(at(page, remote, "[data-enigma-select-value]")).toHaveText("Project 99999");
+    });
+
+    test("scrolling to the end loads the next page, and the DOM stays bounded", async ({ page }) => {
+        await open(page);
+        await at(page, remote, trigger).click();
+        const list = page.locator(`${content} [data-enigma-select-list]`);
+        await expect(page.locator(`${content} ${options}`)).toHaveCount(40);
+        for (let round = 0; round < 6; round++) {
+            await list.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+            await page.waitForTimeout(80);
+        }
+        const cursors = (await read(page, "__projectCalls")).map((call) => call.cursor);
+        expect(cursors).toContain("50");
+        expect(cursors).toContain("100");
+        expect(await page.locator(`${content} ${options}`).count()).toBeLessThanOrEqual(500);
+    });
+
+    test("ArrowDown past the last loaded row fetches the next page", async ({ page }) => {
+        await open(page);
+        await at(page, remote, trigger).click();
+        await expect(page.locator(`${content} ${options}`)).toHaveCount(40);
+        for (let index = 0; index < 45; index++) await page.keyboard.press("ArrowDown");
+        await expect.poll(async () => (await read(page, "__projectCalls")).some((call) => call.cursor === "50")).toBe(true);
     });
 });

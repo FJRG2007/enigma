@@ -245,3 +245,14 @@
        no break opportunity at all - so this is what stops it stretching the panel. */
     overflow-wrap: anywhere;
 }
+
+/* A remote panel's footer: a page on its way, a failure with a retry, or the cap reached. */
+[data-enigma-select-status] {
+    margin: 0; padding: 0.5rem;
+    font-size: var(--enigma-select-font-size); color: var(--enigma-select-muted);
+    overflow-wrap: anywhere;
+}
+[data-enigma-select-retry] {
+    font: inherit; color: var(--enigma-select-accent); background: none; border: 0; padding: 0;
+    text-decoration: underline; cursor: pointer;
+}

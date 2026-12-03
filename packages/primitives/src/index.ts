@@ -87,7 +87,10 @@ export {
     type SelectOptions,
     type SelectInstance,
     type SelectState,
-    type SelectMoveKey
+    type SelectMoveKey,
+    type SelectLoader,
+    type SelectLoadRequest,
+    type SelectPage
 } from "@/core/select";
 // The context menu's non-rendering half: the tree, the highlight, the filter and the cache
 // of a fetched submenu are arithmetic, so a renderer that is not React only has to draw.
@@ -207,3 +210,14 @@ export {
     type CaptionTrack,
     type RemoteState
 } from "@/core/player";
+export {
+    createVirtualList,
+    type VirtualListOptions,
+    type VirtualListInstance,
+    type VirtualState,
+    type VirtualRow,
+    type VirtualPage,
+    type VirtualLoader,
+    type VirtualLoadRequest,
+    type VirtualSnapshot
+} from "@/core/virtual-list";

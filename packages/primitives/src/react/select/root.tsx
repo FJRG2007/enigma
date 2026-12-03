@@ -7,7 +7,7 @@ import { shortenQuery } from "@/core/search";
 import { SELECT_STYLES } from "@/react/select/styles";
 import { tabOut, useFloating } from "@/react/floating";
 import { SelectContext, useSelectContext, type SelectItem } from "@/react/select/context";
-import { createSelect, type SelectInstance, type SelectMoveKey, type SelectOptions, type SelectState } from "@/core/select";
+import { createSelect, type SelectInstance, type SelectLoader, type SelectMoveKey, type SelectOptions, type SelectState } from "@/core/select";
 import {
     useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
     type ComponentPropsWithoutRef, type CSSProperties, type KeyboardEvent, type ReactNode
@@ -73,8 +73,17 @@ const MOVE_KEYS: Record<string, SelectMoveKey> = {
 const SEARCHABLE_FROM = 8;
 
 interface SelectRootBase extends Omit<SelectOptions, "options" | "value" | "onValueChange" | "onChange" | "multiple" | "searchable"> {
+    /**
+     * The options. With `load`, what shows before the first page arrives (recent, pinned) and
+     * where the label of a value chosen earlier is found - pass the chosen option here, or a
+     * trigger opened on a page that does not hold it has no label to show.
+     */
     options: SelectItem[];
-    /** `"auto"` (the default) puts a filter on a list of eight or more. */
+    /**
+     * `"auto"` (the default) puts a filter on a list of eight or more. A remote select (`load`)
+     * always has one: its options are unbounded, and a picker over unbounded data with no
+     * search is one the user scrolls instead of types.
+     */
     searchable?: boolean | "auto";
     disabled?: boolean;
     /**
@@ -154,16 +163,21 @@ export function SelectRoot(props: SelectRootProps): ReactNode {
         fuseOptions,
         matcher,
         searchKeys,
+        load,
+        loadDebounce,
+        maxLoaded,
         children
     } = props;
+    const isRemote = Boolean(load);
 
     // Before paint: a sheet applied after the first frame shows the panel unstyled first.
     useLayoutEffect(() => { if (styles) injectStyles(); }, [styles]);
 
-    const isSearchable = searchable === "auto" ? options.length >= SEARCHABLE_FROM : searchable;
+    const isSearchable = isRemote || (searchable === "auto" ? options.length >= SEARCHABLE_FROM : searchable);
     // Nothing to choose from, which is not the same as a filter that matched nothing: the
     // panel would hold one line of apology, so the TRIGGER says it instead and never opens.
-    const isEmpty = options.length === 0 && !loading;
+    // A remote select is never empty up front: the server is the one that knows.
+    const isEmpty = !isRemote && options.length === 0 && !loading;
     const controlledValue = props.value === undefined ? undefined : props.value ?? (multiple ? [] : null);
 
     const id = useId();
@@ -184,6 +198,11 @@ export function SelectRoot(props: SelectRootProps): ReactNode {
     // than the ones it closed over on the first render.
     const latest = useRef(props);
     latest.current = props;
+    /** One loader for the instance's lifetime, calling whichever `load` the latest render passed. */
+    const remoteLoad = useCallback<SelectLoader>((request) => {
+        const current = latest.current.load;
+        return current ? current(request) : Promise.resolve({ options: [], next: null });
+    }, []);
 
     const instance = useMemo<SelectInstance>(() => createSelect({
         options,
@@ -194,6 +213,9 @@ export function SelectRoot(props: SelectRootProps): ReactNode {
         fuseOptions,
         matcher,
         searchKeys,
+        load: isRemote ? remoteLoad : undefined,
+        loadDebounce,
+        maxLoaded,
         value: props.defaultValue ?? controlledValue ?? (multiple ? [] : null),
         onValueChange: (next, chosen) => {
             const current = latest.current;
@@ -255,9 +277,10 @@ export function SelectRoot(props: SelectRootProps): ReactNode {
         const { fuseOptions: currentFuseOptions, searchKeys: currentKeys } = currentFilter.current;
         instance.update({
             options: currentOptions.current, multiple, searchable: isSearchable, closeOnSelect,
-            fuse, matcher, fuseOptions: currentFuseOptions, searchKeys: currentKeys
+            fuse, matcher, fuseOptions: currentFuseOptions, searchKeys: currentKeys,
+            load: isRemote ? remoteLoad : undefined, loadDebounce, maxLoaded
         });
-    }, [instance, signature, filterSignature, multiple, isSearchable, closeOnSelect, fuse, matcher]);
+    }, [instance, signature, filterSignature, multiple, isSearchable, closeOnSelect, fuse, matcher, isRemote, remoteLoad, loadDebounce, maxLoaded]);
 
     /**
      * A controlled value is the caller's, always.
@@ -334,6 +357,9 @@ export function SelectRoot(props: SelectRootProps): ReactNode {
     }, [open, setOpen, owns]);
 
     const onListKeyDown = useCallback((event: KeyboardEvent) => {
+        // The retry button in a remote panel answers its own keys; Enter there is a press,
+        // not a choice of the highlighted row.
+        if ((event.target as HTMLElement | null)?.closest?.("[data-enigma-select-retry]")) return;
         const move = MOVE_KEYS[event.key];
         if (move) {
             event.preventDefault();
@@ -693,6 +719,7 @@ export function SelectSearch({ placeholder = "Search", onKeyDown, ...props }: Se
             aria-expanded={state.open}
             aria-controls={ids.list}
             aria-autocomplete="list"
+            aria-busy={state.loading || undefined}
             aria-activedescendant={state.active >= 0 ? select.optionId(state.active) : undefined}
             aria-label={props["aria-label"] ?? placeholder}
             autoComplete="off"
@@ -747,6 +774,27 @@ export function SelectList({ children, empty, chunk = 40, ...props }: SelectList
     // rendering rows it no longer has, and a long one starting halfway down.
     useEffect(() => { setLimit(chunk); }, [state.query, chunk]);
 
+    /**
+     * Remote: the next page is asked for when the end of what is loaded comes near - by
+     * scrolling (the sentinel below) or by the keyboard, which reaches the last row without
+     * scrolling at all.
+     */
+    const { instance } = select;
+    const nearEnd = rest === 0 && state.hasMore && !state.loading && !state.failed;
+    useEffect(() => {
+        if (nearEnd && state.active >= state.visible.length - 1 - OVERSCAN) instance.loadMore();
+    }, [nearEnd, state.active, state.visible.length, instance]);
+    useEffect(() => {
+        const target = sentinel.current;
+        if (!nearEnd || !target) return;
+        if (typeof IntersectionObserver === "undefined") return;
+        const observer = new IntersectionObserver((entries) => {
+            if (entries.some((entry) => entry.isIntersecting)) instance.loadMore();
+        }, { root: target.parentElement, rootMargin: "120px" });
+        observer.observe(target);
+        return () => observer.disconnect();
+    }, [nearEnd, instance]);
+
     useEffect(() => {
         const target = sentinel.current;
         if (!target) return;
@@ -776,7 +824,9 @@ export function SelectList({ children, empty, chunk = 40, ...props }: SelectList
             aria-labelledby={select.ids.trigger}
             data-enigma-select-list=""
         >
-            {state.visible.length === 0
+            {state.visible.length === 0 && (state.loading || state.failed)
+                ? null
+                : state.visible.length === 0
                 ? empty ?? <p data-enigma-select-empty="">{state.query.trim() ? `Nothing matches "${shortenQuery(state.query)}".` : "Nothing to choose."}</p>
                 : groups.map((group) => (
                     <div key={group.label} role="group" aria-label={group.label || undefined} data-enigma-select-group="">
@@ -788,10 +838,28 @@ export function SelectList({ children, empty, chunk = 40, ...props }: SelectList
                         ))}
                     </div>
                 ))}
-            {rest > 0 && (
-                // The end of what is rendered. Reaching it renders the next chunk, so the
-                // list appears endless while the document holds a screenful of it.
+            {(rest > 0 || nearEnd) && (
+                // The end of what is rendered. Reaching it renders the next chunk (or asks
+                // the server for the next page), so the list appears endless while the
+                // document holds a screenful of it.
                 <div ref={sentinel} data-enigma-select-more="" aria-hidden="true" />
+            )}
+            {state.loading && <p role="status" data-enigma-select-status="" data-loading="">{select.loadingLabel}</p>}
+            {state.failed && (
+                <p role="alert" data-enigma-select-status="" data-failed="">
+                    Could not load the options.{" "}
+                    <button
+                        type="button"
+                        data-enigma-select-retry=""
+                        onPointerDown={(event) => event.preventDefault()}
+                        onClick={() => instance.retry()}
+                    >Try again</button>
+                </p>
+            )}
+            {state.truncated && (
+                <p role="status" data-enigma-select-status="" data-truncated="">
+                    Showing the first {state.visible.length}. Keep typing to narrow it down.
+                </p>
             )}
         </div>
     );
