@@ -84,6 +84,18 @@ Not a separate audit for later - part of whether the thing works.
 
 Narrow phone, tablet, laptop, very wide. Nothing overlaps, nothing is clipped, nothing forces a sideways scroll of the page, persistent chrome stays put and stays scrollable, and anything off-canvas behaves like a real dialog on a phone.
 
+The opposite of overflow fails as often: text SQUEEZED by fixed-size neighbours. A notice, banner or row of icon + message + buttons that does not wrap leaves the message a column one or two words wide on a phone, stacked into a tower of lines beside the buttons. The row must wrap so the actions drop under the message. Measure it at 360px rather than eyeballing it; every element this returns is a finding:
+
+```js
+// Text squeezed by its neighbours: narrower than ~8em yet wrapping past two lines.
+[...document.querySelectorAll("body *")].filter((el) => {
+    if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) return false;
+    const css = getComputedStyle(el), box = el.getBoundingClientRect(), size = parseFloat(css.fontSize);
+    const line = parseFloat(css.lineHeight) || size * 1.2;
+    return box.width > 0 && box.width < size * 8 && box.height / line > 2.5;
+}).map((el) => [el, Math.round(el.getBoundingClientRect().width)]);
+```
+
 ### 7. Safety of destructive actions
 
 Anything that destroys or is irreversible needs friction proportional to the blast radius, and anything reversible deserves an undo instead of a prompt. Check that confirmation names the exact thing being destroyed, that the destroy is not one unguarded click, and that a failed action says so rather than optimistically pretending it worked.
