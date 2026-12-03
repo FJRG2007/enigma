@@ -1,6 +1,6 @@
 {
   "name": "@enigmax/orion",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Orion packaged as an optional enigma agent: skills, slash commands and sub-agents that hunt broken flows, slow loads and scaling limits in a real browser. Installed on demand into an isolated agent context by enigma-cli; never deployed to your normal coding agent. Not a runtime dependency.",
   "type": "module",
   "files": [

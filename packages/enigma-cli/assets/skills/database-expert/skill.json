@@ -3,7 +3,7 @@
   "version": "1.6.0",
   "provider": "FJRG2007/enigma",
   "description": "Senior database architecture policy: engine selection (PostgreSQL by default, SQLite only for local-first/embedded stores), ORM selection (Prisma in TypeScript/JavaScript), query optimization, anti-duplication/normalization, scalability, and RGPD/GDPR encryption.",
-  "updated": "2026-11-29T20:48:47+01:00",
-  "cliVersion": "1.84.0",
+  "updated": "2026-12-03T13:36:38+01:00",
+  "cliVersion": "1.85.0",
   "sha": "4a11eb6c8bf6fc5c4ebf8b2c7495b39198823dfdc7188ad66b80912c41df8da3"
 }

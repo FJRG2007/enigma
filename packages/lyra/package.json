@@ -1,6 +1,6 @@
 {
   "name": "@enigmax/lyra",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Lyra packaged as an optional enigma agent: skills, slash commands and sub-agents that make an app feel instant and easy to use - navigation speed, sidebar structure, states and visual polish, checked in a real browser. Installed on demand into an isolated agent context by enigma-cli; never deployed to your normal coding agent. Not a runtime dependency.",
   "type": "module",
   "files": [
