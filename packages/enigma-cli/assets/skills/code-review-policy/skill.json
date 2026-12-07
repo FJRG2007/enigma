@@ -4,6 +4,6 @@
   "provider": "FJRG2007/enigma",
   "description": "Pre-delivery self-review gate, prioritized review dimensions, and change-quality criteria.",
   "updated": "2026-11-28T19:52:34+01:00",
-  "cliVersion": "1.87.1",
+  "cliVersion": "1.88.0",
   "sha": "57251bec904627abf1e5134c6c7fd998f67e4af29f246f474f56e63208ceffaf"
 }
