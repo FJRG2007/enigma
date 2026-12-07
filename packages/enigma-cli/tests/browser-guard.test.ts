@@ -7,6 +7,7 @@
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { test, expect } from "bun:test";
+import { WORKTREE_PATTERNS } from "@/worktree-guard";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { COMMAND_PATTERNS, applyBrowserGuard, commandSegments, namesPush, runBrowserGuardHook, visibleBrowserReason } from "@/browser-guard";
 
@@ -164,7 +165,7 @@ test("installs filtered PreToolUse handlers idempotently and removes them", () =
     expect(on.model).toBe("kept");
     const ours = on.hooks.PreToolUse.find((g: { hooks: Array<{ command: string; }>; }) => g.hooks[0]!.command.includes("__browser-guard"));
     expect(ours.matcher).toBe("Bash|PowerShell");
-    expect(ours.hooks).toHaveLength(COMMAND_PATTERNS.length * 2);
+    expect(ours.hooks).toHaveLength((COMMAND_PATTERNS.length + WORKTREE_PATTERNS.length) * 2);
     expect(ours.hooks.every((h: { if?: string; }) => /^(?:Bash|PowerShell)\(.+\)$/.test(h.if ?? ""))).toBe(true);
     expect(applyBrowserGuard(file, false)).toBe("changed");
     expect(JSON.parse(readFileSync(file, "utf8")).hooks?.PreToolUse ?? []).toEqual([]);

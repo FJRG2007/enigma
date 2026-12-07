@@ -23,6 +23,7 @@ import { readConfig } from "./config";
 import { applyClaudeHook } from "./claude-hooks";
 import { parseGuardPayload } from "./attribution-guard";
 import { longCommandReason } from "./long-command-guard";
+import { WORKTREE_PATTERNS, worktreeReason } from "./worktree-guard";
 import type { HookGroup, HookWrite } from "./claude-hooks";
 
 /** Marker identifying enigma's handlers in settings.json (see applyClaudeHook), and the hidden command itself. */
@@ -223,6 +224,9 @@ export function runBrowserGuardHook(raw: string, headless: () => boolean = () =>
     // Windows Bash tool would truncate (long-command-guard.ts), whatever the headless setting.
     const tooLong = longCommandReason(payload.command, payload.tool);
     if (tooLong) { process.stderr.write(tooLong); return 2; }
+    // Same entry, same reasoning: a worktree created outside the project (worktree-guard.ts).
+    const outside = worktreeReason(withoutHeredocs(payload.command), payload.cwd);
+    if (outside) { process.stderr.write(outside); return 2; }
     const reason = visibleBrowserReason(payload.command);
     if (!reason || !headless()) return 0;
     process.stderr.write(`enigma: this command would open a browser window on the user's screen (${reason}). Browsers here run headless only: use the chrome-devtools MCP tools (headless, closed when idle), or start the browser with --headless / headless: true and close it when the check is done. To give the user a link, print the URL instead of opening it. (enigma config browser-headless off allows visible browsers.)\n`);
@@ -242,7 +246,7 @@ export function namesPush(raw: string): boolean {
 /** The PreToolUse group: one filtered handler per command pattern and shell tool. */
 function guardGroup(): HookGroup {
     const hooks = ["Bash", "PowerShell"].flatMap((tool) =>
-        COMMAND_PATTERNS.map((pattern) => ({ type: "command", command: `enigma ${MARKER}`, timeout: 10, if: `${tool}(${pattern})` }))
+        [...COMMAND_PATTERNS, ...WORKTREE_PATTERNS].map((pattern) => ({ type: "command", command: `enigma ${MARKER}`, timeout: 10, if: `${tool}(${pattern})` }))
     );
     return { matcher: "Bash|PowerShell", hooks };
 }
