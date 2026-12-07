@@ -607,6 +607,7 @@ const RAW_CATEGORIES: Category[] = [
                 read: () => conf.readConfig().config.browserHeadless,
                 write: (value, scope) => setBrowserHeadless(value, scope),
             },
+            enigmaToggle("worktree-guard", "worktreeGuard", "Keep worktrees inside the project", "refuse an agent's git worktree add that would create the checkout outside the project (beside it in your projects folder), pointing it to .claude/worktrees/ instead; turn off if you keep worktrees beside your projects on purpose; enigma default: on"),
             {
                 key: "code-graph",
                 label: "Codebase memory (code graph)",

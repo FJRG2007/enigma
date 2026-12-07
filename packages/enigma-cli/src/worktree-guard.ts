@@ -15,12 +15,14 @@
  * Allowed: anything inside the project root (the main repository when the agent is already in a
  * `.claude/worktrees/` worktree) and anything under the OS temp directory (session scratchpads).
  * A path it cannot resolve (a `$VAR`, a subshell) is let through: this guard stops one measured
- * mistake and must never break an unrelated command.
+ * mistake and must never break an unrelated command. Only a segment's program position is judged,
+ * so a commit message, an `echo` or a `grep` that mentions `git worktree add` is never refused.
  */
 
 import { homedir, tmpdir } from "node:os";
 import { repoRootOf } from "./private-values";
 import { isAbsolute, relative, resolve } from "node:path";
+import { commandSegments, programName, words } from "./shell-words";
 
 /** The `if` filter patterns that make Claude Code spawn the shared guard for a worktree command. */
 export const WORKTREE_PATTERNS = ["*worktree*"];
@@ -28,32 +30,14 @@ export const WORKTREE_PATTERNS = ["*worktree*"];
 /** Options of `git worktree add` that take a value, so the value is not mistaken for the path. */
 const VALUE_OPTIONS = new Set(["-b", "-B", "--reason"]);
 
-/** A `git ... worktree add` invocation; group 1 is the text after `git`, up to `worktree`. */
-const WORKTREE_ADD_RE = /\bgit((?:\s+(?:-C\s+(?:"[^"]*"|'[^']*'|\S+)|-c\s+\S+|--[\w-]+(?:=\S+)?))*)\s+worktree\s+add\b/g;
+/** Programs that only start the next word. */
+const WRAPPERS = new Set(["env", "exec", "nohup", "sudo", "time", "command"]);
 
-/** Splits shell words, honoring single and double quotes; stops at the first command separator. */
-function words(text: string): string[] {
-    const out: string[] = [];
-    let current = "", quote = "", started = false;
-    for (let i = 0; i < text.length; i++) {
-        const c = text[i]!;
-        if (quote) {
-            if (c === quote) quote = "";
-            else current += c;
-            continue;
-        }
-        if (c === "'" || c === "\"") { quote = c; started = true; continue; }
-        if (c === ";" || c === "|" || c === "&" || c === "\n" || c === "\r" || c === ")") break;
-        if (/\s/.test(c)) {
-            if (started) out.push(current);
-            current = ""; started = false;
-            continue;
-        }
-        current += c; started = true;
-    }
-    if (started) out.push(current);
-    return out;
-}
+/** Programs that change the directory the rest of the command runs in. */
+const CHANGE_DIR = new Set(["cd", "chdir", "pushd", "set-location", "sl"]);
+
+/** Shells that run a command handed to them as text after `-c`, `-Command` or `/c`. */
+const NESTING_SHELLS = new Set(["bash", "sh", "zsh", "powershell", "pwsh", "cmd"]);
 
 /** A shell path as a native absolute path, or null when it cannot be resolved statically. */
 function toPath(raw: string, base: string): string | null {
@@ -66,43 +50,75 @@ function toPath(raw: string, base: string): string | null {
     return isAbsolute(path) ? resolve(path) : resolve(base, path);
 }
 
-/** The directory the command is in when it reaches `index`: the last `cd`/`Set-Location` before it. */
-function dirAt(command: string, index: number, cwd: string): string {
-    let dir = cwd;
-    const re = /(?:^|[;&|(\n]\s*)(?:cd|Set-Location|pushd)\s+((?:"[^"]*"|'[^']*'|[^\s;&|)]+))/g;
-    for (let m = re.exec(command); m && m.index < index; m = re.exec(command)) {
-        const next = toPath(m[1]!.replace(/^["']|["']$/g, ""), dir);
-        if (next === null) return cwd;
-        dir = next;
+/** The directory a `cd`/`Set-Location`/`pushd` moves to: `-Path`/`-LiteralPath` value or first operand. */
+function changeDirTarget(args: string[]): string | undefined {
+    for (let i = 0; i < args.length; i++) {
+        const arg = args[i]!;
+        if (/^-(?:path|literalpath|lp|pspath)$/i.test(arg)) return args[i + 1];
+        if (arg.startsWith("-") && arg !== "-") continue;
+        return arg;
     }
-    return dir;
+    return undefined;
+}
+
+/** The text a nesting shell runs after `-c`, `-Command` or `/c`, or null when it runs none. */
+function nestedCommand(program: string, args: string[]): string | null {
+    const flag = program === "cmd" ? /^\/[ck]$/i : program === "powershell" || program === "pwsh" ? /^-(?:c|command)$/i : /^-[a-z]*c$/;
+    const at = args.findIndex((a) => flag.test(a));
+    return at === -1 ? null : args.slice(at + 1).join(" ");
+}
+
+/** The directory operand of `git worktree add <args>`: the first word that is not an option or its value. */
+function addTarget(args: string[]): string | undefined {
+    for (let i = 0; i < args.length; i++) {
+        const arg = args[i]!;
+        if (arg === "--") return args[i + 1];
+        if (VALUE_OPTIONS.has(arg)) { i++; continue; }
+        if (arg.startsWith("-")) continue;
+        return arg;
+    }
+    return undefined;
 }
 
 /** A `git worktree add` in a command: the directory git runs in, and the resolved target (null when unknown). */
 export interface WorktreeAdd { dir: string; target: string | null; }
 
-/** Every `git worktree add` in a command, resolved against the `cd` and `-C` in front of it. */
+/** Every `git worktree add` a command runs, resolved against the `cd` and `-C` in front of it. */
 export function worktreeAdds(command: string, cwd: string): WorktreeAdd[] {
     const out: WorktreeAdd[] = [];
-    WORKTREE_ADD_RE.lastIndex = 0;
-    for (let m = WORKTREE_ADD_RE.exec(command); m; m = WORKTREE_ADD_RE.exec(command)) {
-        let base = dirAt(command, m.index, cwd);
-        const dashC = /-C\s+("[^"]*"|'[^']*'|\S+)/.exec(m[1] ?? "");
-        if (dashC) {
-            const next = toPath(dashC[1]!.replace(/^["']|["']$/g, ""), base);
-            if (next === null) { out.push({ dir: base, target: null }); continue; }
-            base = next;
+    // null once a `cd` moved somewhere that cannot be resolved: every later relative path is unknown.
+    let dir: string | null = cwd;
+    for (const segment of commandSegments(command)) {
+        const all = words(segment.replace(/^[({]\s*/, "").replace(/\s*\)+$/, ""));
+        let i = 0;
+        while (i < all.length && (all[i] === "&" || /^[A-Za-z_][A-Za-z0-9_]*=/.test(all[i]!) || WRAPPERS.has(programName(all[i]!)))) i++;
+        if (i >= all.length) continue;
+        const program = programName(all[i]!);
+        const args = all.slice(i + 1);
+        if (CHANGE_DIR.has(program)) {
+            const raw = changeDirTarget(args);
+            if (raw !== undefined && dir !== null) dir = toPath(raw, dir);
+            continue;
         }
-        const args = words(command.slice(m.index + m[0].length));
-        let target: string | undefined;
-        for (let i = 0; i < args.length; i++) {
-            const arg = args[i]!;
-            if (arg === "--") { target = args[i + 1]; break; }
-            if (VALUE_OPTIONS.has(arg)) { i++; continue; }
-            if (arg.startsWith("-")) continue;
-            target = arg;
-            break;
+        if (NESTING_SHELLS.has(program)) {
+            const nested = nestedCommand(program, args);
+            if (nested === null) continue;
+            const adds = worktreeAdds(nested, dir ?? cwd);
+            out.push(...(dir === null ? adds.map((add) => ({ ...add, target: null })) : adds));
+            continue;
         }
+        if (program !== "git") continue;
+        let base: string | null = dir;
+        let j = 0;
+        for (; j < args.length; j++) {
+            const arg = args[j]!;
+            if (arg === "-C") { const next = args[++j]; base = base === null || next === undefined ? null : toPath(next, base); continue; }
+            if (arg === "-c") { j++; continue; }
+            if (!arg.startsWith("-")) break;
+        }
+        if (args[j] !== "worktree" || args[j + 1] !== "add") continue;
+        if (base === null) { out.push({ dir: dir ?? cwd, target: null }); continue; }
+        const target = addTarget(args.slice(j + 2));
         out.push({ dir: base, target: target === undefined ? null : toPath(target, base) });
     }
     return out;
@@ -144,7 +160,7 @@ export function worktreeRefusal(command: string, cwd: string, scratch: string = 
 
 /** The refusal with a trailing newline for the hook's stderr, or "" when the command may run. */
 export function worktreeReason(command: string, cwd: string): string {
-    if (!/\bworktree\s+add\b/.test(command)) return "";
+    if (!/\bworktree\b/.test(command)) return "";
     const reason = worktreeRefusal(command, cwd);
     return reason === "" ? "" : `${reason}\n`;
 }

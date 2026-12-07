@@ -312,3 +312,25 @@ test("wiring installs the three hooks and the compact window, keeping the user's
     expect(applyCompactWindow(settings, 300_000)).toBe(false);
     expect(readFileSync(settings, "utf8")).toBe("{ broken");
 });
+
+test("the subagent window follows config set, and a smaller session window bounds it", async () => {
+    const { ALL_SETTINGS } = await import("@/settings-registry");
+    const setting = ALL_SETTINGS.find((s) => s.key === "subagent-compact-window")!;
+    const agent = join(HOME, ".claude", "agents", "general-purpose.md");
+    mkdirSync(join(HOME, ".claude"), { recursive: true });
+    try {
+        setting.writeValue!("200k");
+        expect(setting.readValue!()).toBe("200000");
+        expect(readFileSync(agent, "utf8")).toContain("autoCompactWindow: 200000\n");
+        writeFileSync(join(HOME, ".enigma.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(HOME, ".enigma.json"), "utf8")), compactWindow: 150_000 }));
+        applyClaudeSubagentWiring(join(HOME, ".claude", "settings.json"));
+        expect(readFileSync(agent, "utf8")).toContain("autoCompactWindow: 150000\n");
+        setting.writeValue!("auto");
+        expect(setting.readValue!()).toBe("auto");
+        expect(readFileSync(agent, "utf8")).not.toContain("autoCompactWindow");
+        expect(() => setting.checkValue!("50k")).toThrow();
+    } finally {
+        rmSync(join(HOME, ".enigma.json"), { force: true });
+        rmSync(join(HOME, ".claude"), { recursive: true, force: true });
+    }
+});

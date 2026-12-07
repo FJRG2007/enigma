@@ -178,7 +178,8 @@ export function applyClaudeSubagentWiring(settingsPath: string): boolean {
     const { tokens, explicit } = configuredCompactWindow();
     if (applyCompactWindow(settingsPath, tokens, explicit)) changed = true;
     const global = readGlobalConfig();
-    if (applySubagentTurns(join(dirname(settingsPath), "agents"), global.subagentTurns, global.subagentCompactWindow)) changed = true;
+    const window = global.subagentCompactWindow > 0 && tokens > 0 ? Math.min(global.subagentCompactWindow, tokens) : global.subagentCompactWindow;
+    if (applySubagentTurns(join(dirname(settingsPath), "agents"), global.subagentTurns, window)) changed = true;
     return changed;
 }
 

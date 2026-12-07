@@ -24,7 +24,10 @@ import { applyClaudeHook } from "./claude-hooks";
 import { parseGuardPayload } from "./attribution-guard";
 import { longCommandReason } from "./long-command-guard";
 import { WORKTREE_PATTERNS, worktreeReason } from "./worktree-guard";
+import { commandSegments, programName, words } from "./shell-words";
 import type { HookGroup, HookWrite } from "./claude-hooks";
+
+export { commandSegments, programName, words };
 
 /** Marker identifying enigma's handlers in settings.json (see applyClaudeHook), and the hidden command itself. */
 export const BROWSER_GUARD_MARKER = "__browser-guard";
@@ -57,50 +60,6 @@ const PLAYWRIGHT_WINDOWS = new Set(["show-report", "show-trace", "codegen", "ope
  * brave and Brave.
  */
 export const COMMAND_PATTERNS = ["*hrom*", "*msedge*", "*irefox*", "*rave*", "*http*", "*open*", "*.htm*", "*playwright*", "*--web*", "*browse*", "*--ui*", "*storybook*", "*ng serve*"];
-
-/**
- * The command without heredoc and here-string bodies: they are data written to a file or a
- * pipe (a script, a doc saying "open http://localhost:3000"), never a command that runs.
- */
-function withoutHeredocs(command: string): string {
-    return command
-        .replace(/<<-?\s*['"]?(\w+)['"]?[^\n]*\n[\s\S]*?\n\s*\1[ \t]*(?=\n|$)/g, "")
-        .replace(/@(['"])\r?\n[\s\S]*?\r?\n\1@/g, "''");
-}
-
-/** The command split at unquoted `;`, `|`, `||`, `&&` and line breaks, heredoc bodies left out. */
-export function commandSegments(raw: string): string[] {
-    const command = withoutHeredocs(raw);
-    const out: string[] = [];
-    let current = "";
-    for (let i = 0; i < command.length; i++) {
-        const c = command[i]!;
-        if (c === "'" || c === "\"") {
-            const close = command.indexOf(c, i + 1);
-            const end = close === -1 ? command.length : close + 1;
-            current += command.slice(i, end);
-            i = end - 1;
-        } else if (c === ";" || c === "|" || c === "\n" || c === "\r" || (c === "&" && command[i + 1] === "&")) {
-            if (current.trim()) out.push(current.trim());
-            current = "";
-            if (command[i + 1] === c) i++;
-        } else {
-            current += c;
-        }
-    }
-    if (current.trim()) out.push(current.trim());
-    return out;
-}
-
-/** The words of one segment, quotes removed. */
-export function words(segment: string): string[] {
-    return (segment.match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((w) => w.replace(/^["']|["']$/g, ""));
-}
-
-/** A path or command word reduced to its program name: `C:\...\chrome.exe` -> `chrome`. */
-export function programName(word: string): string {
-    return (word.split(/[\\/]/).pop() ?? word).replace(/\.(?:exe|cmd|bat|ps1)$/i, "").toLowerCase();
-}
 
 /** Flags a browser answers on the console and exits, except on Windows where Chrome ignores them and opens a window. */
 const BROWSER_PROBE = /^--?(?:version|help|h)$/i;
@@ -215,9 +174,9 @@ export function visibleBrowserReason(command: string, platform: NodeJS.Platform 
 
 /**
  * Hook entry. Exit 2 with the reason on stderr denies the call and feeds the reason back to
- * the model; an unreadable payload, or headless turned off, lets the call through.
+ * the model; an unreadable payload, or the matching setting turned off, lets the call through.
  */
-export function runBrowserGuardHook(raw: string, headless: () => boolean = () => readConfig().config.browserHeadless): number {
+export function runBrowserGuardHook(raw: string, headless: () => boolean = () => readConfig().config.browserHeadless, worktreeGuard: () => boolean = () => readConfig().config.worktreeGuard): number {
     const payload = parseGuardPayload(raw);
     if (payload === null) return 0;
     // This is the handler Claude Code spawns for every heredoc, so it also stops a command its
@@ -225,8 +184,8 @@ export function runBrowserGuardHook(raw: string, headless: () => boolean = () =>
     const tooLong = longCommandReason(payload.command, payload.tool);
     if (tooLong) { process.stderr.write(tooLong); return 2; }
     // Same entry, same reasoning: a worktree created outside the project (worktree-guard.ts).
-    const outside = worktreeReason(withoutHeredocs(payload.command), payload.cwd);
-    if (outside) { process.stderr.write(outside); return 2; }
+    const outside = worktreeReason(payload.command, payload.cwd);
+    if (outside && worktreeGuard()) { process.stderr.write(outside); return 2; }
     const reason = visibleBrowserReason(payload.command);
     if (!reason || !headless()) return 0;
     process.stderr.write(`enigma: this command would open a browser window on the user's screen (${reason}). Browsers here run headless only: use the chrome-devtools MCP tools (headless, closed when idle), or start the browser with --headless / headless: true and close it when the check is done. To give the user a link, print the URL instead of opening it. (enigma config browser-headless off allows visible browsers.)\n`);

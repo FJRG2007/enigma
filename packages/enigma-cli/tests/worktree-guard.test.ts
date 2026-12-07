@@ -71,11 +71,35 @@ test("the shared browser-guard hook entry refuses it end to end", () => {
     // The default scratch root is tmpdir(), which holds this whole fixture, so only a path outside
     // it can be refused through the hook: a drive or filesystem root never is a project.
     const outside = process.platform === "win32" ? "C:/enigma-worktree-guard-probe" : "/enigma-worktree-guard-probe";
-    expect(runBrowserGuardHook(payload(`git worktree add ${outside}`), () => false)).toBe(2);
-    expect(runBrowserGuardHook(payload("git worktree add .claude/worktrees/ok"), () => false)).toBe(0);
+    expect(runBrowserGuardHook(payload(`git worktree add ${outside}`), () => false, () => true)).toBe(2);
+    expect(runBrowserGuardHook(payload("git worktree add .claude/worktrees/ok"), () => false, () => true)).toBe(0);
+    // worktree-guard off lets the user's own layout through.
+    expect(runBrowserGuardHook(payload(`git worktree add ${outside}`), () => false, () => false)).toBe(0);
 });
 
 test("a worktree command written into a file through a heredoc is data, not a command", () => {
     const payload = JSON.stringify({ tool_name: "Bash", tool_input: { command: "cat > notes.md <<'EOF'\ngit worktree add C:/elsewhere/x\nEOF" }, cwd: repo });
-    expect(runBrowserGuardHook(payload, () => false)).toBe(0);
+    expect(runBrowserGuardHook(payload, () => false, () => true)).toBe(0);
+});
+
+test("a command that only mentions a worktree add in an argument is not refused", () => {
+    expect(refused("git commit -m \"docs: avoid git worktree add ../x\"")).toBe(false);
+    expect(refused("echo \"run git worktree add ../app-x\"")).toBe(false);
+    expect(refused("grep -rn \"git worktree add ../\" docs")).toBe(false);
+    expect(refused("gh pr create --body 'agents ran git worktree add ../foo; now refused'")).toBe(false);
+});
+
+test("a command handed to another shell, or behind a wrapper, is still judged", () => {
+    expect(refused("bash -c \"git worktree add ../app-n\"")).toBe(true);
+    expect(refused("pwsh -Command \"git worktree add ../app-n\"")).toBe(true);
+    expect(refused("env GIT_TRACE=1 git worktree add ../app-n")).toBe(true);
+    expect(refused("(cd packages && git worktree add ../../app-n)")).toBe(true);
+});
+
+test("Set-Location -Path resolves the path, not the parameter name", () => {
+    expect(refused(`Set-Location -Path "${repo}"; git worktree add .claude/worktrees/p`, projects)).toBe(false);
+    expect(refused(`Set-Location -Path "${repo}"; git worktree add ../app-p`, projects)).toBe(true);
+    expect(refused(`Set-Location -LiteralPath "${repo}"; git worktree add ../app-p`, projects)).toBe(true);
+    // A cd to an unresolvable place makes every later relative target unknown, so it passes.
+    expect(refused("cd \"$WORK\" && git worktree add ../app-q")).toBe(false);
 });
