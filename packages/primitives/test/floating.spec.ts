@@ -112,12 +112,18 @@ test.describe("Floating panels", () => {
         // 4px under the trigger once the opening slide has settled, and still 4px after the
         // page has moved under it - which a fixed panel that was not re-placed is not. The
         // distance is the one the page actually scrolled: near the end of the document there can
-        // be less than the 40px asked for (CI once had 24), and a hardcoded 40 made that a flake.
+        // be less than the 40px asked for, and a hardcoded 40 made that a flake.
         await expect.poll(gap).toBe(4);
         const top = (await page.locator(`${clipped} ${trigger}`).boundingBox())!.y;
-        const moved = await page.evaluate(() => { const before = window.scrollY; window.scrollBy(0, 40); return window.scrollY - before; });
-        expect(moved).toBeGreaterThan(0);
-        await expect.poll(async () => Math.round(top - (await page.locator(`${clipped} ${trigger}`).boundingBox())!.y)).toBe(Math.round(moved));
+        // Read the scroll again on every poll: the document can settle shorter once the panel
+        // is re-placed, so the browser clamps the offset below what it reported right after
+        // scrollBy (CI saw 40 reported, 24 settled).
+        const before = await page.evaluate(() => { const start = window.scrollY; window.scrollBy(0, 40); return start; });
+        await expect.poll(async () => {
+            const moved = await page.evaluate((start) => window.scrollY - start, before);
+            const shift = top - (await page.locator(`${clipped} ${trigger}`).boundingBox())!.y;
+            return moved > 0 && Math.round(shift) === Math.round(moved);
+        }).toBe(true);
         await expect.poll(gap).toBe(4);
     });
 
