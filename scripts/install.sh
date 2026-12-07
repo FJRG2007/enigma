@@ -96,7 +96,7 @@ fetch() {
     *) die "refusing non-HTTPS download URL: $1" ;;
   esac
   if command -v curl >/dev/null 2>&1; then
-    curl -fsSL --proto '=https,file' --proto-redir '=https' --retry 2 -o "$2" "$1" || die "download failed: $1"
+    curl -fsSL --proto '=https,file' --proto-redir '=https' --retry 2 --connect-timeout 30 --speed-limit 1024 --speed-time 60 -o "$2" "$1" || die "download failed: $1"
   elif command -v wget >/dev/null 2>&1; then
     case "$1" in file://*) die "file:// mirrors need curl" ;; esac
     wget -q --https-only -O "$2" "$1" || die "download failed: $1"
