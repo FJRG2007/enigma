@@ -8,6 +8,7 @@ Every entry keeps the measurement the diagnosis rests on, so a later change can 
 | --- | --- | --- |
 | [The Docker block denies commands that run on a remote host](docker-block-denies-remote-commands.md) | `ssh <host> docker ps` and every other Docker command sent to a server over ssh was refused, as if it ran on the workstation | Fixed |
 | [`enigma update` downgrades to a lagging npm](update-downgrades-to-lagging-npm.md) | An update run right after a release installed an older version from npm and redeployed old skills and memory | Fixed |
+| [The Windows installer hangs while setting up the agents](installer-hangs-setting-up-agents.md) | `irm .../install.ps1 \| iex` sat on "setting up your agents..." forever, or finished hours later | Fixed (cause from code; not reproduced on the reporting devices) |
 
 ## Writing one of these
 
