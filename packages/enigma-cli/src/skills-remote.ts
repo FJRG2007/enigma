@@ -37,6 +37,8 @@ const DEFAULT_REPO = "FJRG2007/enigma";
 const DEFAULT_SKILLS_PREFIX = "packages/enigma-cli/assets/skills/";
 const CHECK_THROTTLE_MS = 10 * 60 * 1000; // skip re-checks for repeated runs (success AND failure)
 const FETCH_TIMEOUT_MS = 8000;
+// The recursive repo tree is the one large response (~2.7 MB at 1.88.0); 8s would need ~340 KB/s.
+const TREE_FETCH_TIMEOUT_MS = 30_000;
 const MAX_FILE_BYTES = 512 * 1024;
 const MAX_FILES_PER_SKILL = 32;
 const MAX_REF_CACHES = 5; // pinned-ref cache trees kept; the default ref's tree is never evicted
@@ -251,7 +253,7 @@ async function fetchManifest(): Promise<SkillsManifest | null> {
     try {
         const res = await fetchWithTimeout(manifestUrl()); // fetch follows redirects, so GitHub renames resolve
         if (!res.ok) return null;
-        const body = await res.text();
+        const body = res.body.toString("utf8");
         if (body.length > MAX_FILE_BYTES) return null;
         const m = JSON.parse(body) as unknown;
         if (!m || typeof m !== "object") return null;
@@ -298,12 +300,19 @@ function isSafeRelPath(rel: string): boolean {
     return parts.length > 0 && parts.every((s) => /^[A-Za-z0-9._-]+$/.test(s) && s !== "." && s !== "..");
 }
 
-/** GET with a hard timeout; throws on abort/network errors (caller maps to a result). */
-async function fetchWithTimeout(url: string): Promise<Response> {
+interface FetchedBody { ok: boolean; status: number; body: Buffer; }
+
+/**
+ * GET with a hard timeout over the WHOLE response, body included; throws on abort/network
+ * errors (caller maps to a result). The deadline must cover the body read: clearing it once
+ * the headers arrived left a stalled body to hang `enigma install` on its spinner forever.
+ */
+async function fetchWithTimeout(url: string, timeoutMs = FETCH_TIMEOUT_MS): Promise<FetchedBody> {
     const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
+    const t = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
-        return await fetch(url, { signal: ctrl.signal, headers: { "user-agent": "enigma-cli-skills-check", accept: "application/vnd.github+json" } });
+        const res = await fetch(url, { signal: ctrl.signal, headers: { "user-agent": "enigma-cli-skills-check", accept: "application/vnd.github+json" } });
+        return { ok: res.ok, status: res.status, body: Buffer.from(await res.arrayBuffer()) };
     } finally {
         clearTimeout(t);
     }
@@ -386,7 +395,7 @@ async function downloadSkill(name: string, commit: string, files: RemoteFile[], 
         await Promise.all(files.map(async (f) => {
             const res = await fetchWithTimeout(`${source.rawBase}/${source.repo}/${commit}/${source.skillsPrefix}${name}/${f.rel}`);
             if (!res.ok) throw new Error(`HTTP ${res.status} for ${f.rel}`);
-            const body = Buffer.from(await res.arrayBuffer());
+            const body = res.body;
             if (body.byteLength > MAX_FILE_BYTES) throw new Error(`${f.rel} exceeds size limit`);
             mkdirSync(dirname(join(tmp, f.rel)), { recursive: true });
             writeFileSync(join(tmp, f.rel), body);
@@ -479,11 +488,11 @@ export async function refreshRemoteSkills(opts: RefreshOptions): Promise<RemoteR
         const source = await resolveSource(opts.ref);
         const head = await fetchWithTimeout(`${source.apiBase}/repos/${source.repo}/commits/${source.ref}`);
         if (!head.ok) return fail(`GitHub API ${head.status}`);
-        const commit = String(((await head.json()) as { sha?: string; }).sha || "");
+        const commit = String((JSON.parse(head.body.toString("utf8")) as { sha?: string; }).sha || "");
         if (!/^[0-9a-f]{7,40}$/.test(commit)) return fail("unexpected GitHub API response");
-        const treeRes = await fetchWithTimeout(`${source.apiBase}/repos/${source.repo}/git/trees/${commit}?recursive=1`);
+        const treeRes = await fetchWithTimeout(`${source.apiBase}/repos/${source.repo}/git/trees/${commit}?recursive=1`, TREE_FETCH_TIMEOUT_MS);
         if (!treeRes.ok) return fail(`GitHub API ${treeRes.status}`);
-        const tree = (await treeRes.json()) as { tree?: Array<{ path?: string; type?: string; sha?: string; size?: number; }>; };
+        const tree = JSON.parse(treeRes.body.toString("utf8")) as { tree?: Array<{ path?: string; type?: string; sha?: string; size?: number; }>; };
         const skills = groupTreeBySkill(tree.tree || [], source.skillsPrefix);
         if (skills.size === 0) return fail("no skills found in the repo tree");
 
@@ -511,7 +520,7 @@ export async function refreshRemoteSkills(opts: RefreshOptions): Promise<RemoteR
                 // reproducibility means installing that ref's skills, older ones included.
                 const metaRes = await fetchWithTimeout(`${source.rawBase}/${source.repo}/${commit}/${source.skillsPrefix}${name}/skill.json`);
                 if (!metaRes.ok) return;
-                const remoteMeta = JSON.parse(await metaRes.text()) as SkillMeta;
+                const remoteMeta = JSON.parse(metaRes.body.toString("utf8")) as SkillMeta;
                 if (remoteMeta.name !== name || !remoteMeta.version || !remoteMeta.sha || !isManagedProvider(remoteMeta.provider)) return;
                 if (!pinned && newestLocal && !isNewer(remoteMeta.version, newestLocal)) { dirs[name] = { sig, version: remoteMeta.version }; return; }
                 if (await downloadSkill(name, commit, files, source, opts.ref)) { dirs[name] = { sig, version: remoteMeta.version }; updated.push(name); }

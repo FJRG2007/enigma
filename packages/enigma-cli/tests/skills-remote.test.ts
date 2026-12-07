@@ -173,6 +173,25 @@ test("degrades gracefully on an API error status (e.g. rate limit)", async () =>
     expect(r.error).toBe("GitHub API 403");
 });
 
+test("a response whose body stalls after the headers times out instead of hanging", async () => {
+    // Headers arrive, then the body never finishes: the spinner of `enigma install` sat on
+    // this forever (docs/bugs/installer-hangs-setting-up-agents.md). Like real fetch, the
+    // stalled body errors only when the request's signal aborts.
+    globalThis.fetch = (async (_url: string | URL, init?: RequestInit) => {
+        const body = new ReadableStream<Uint8Array>({
+            start(controller) {
+                controller.enqueue(new TextEncoder().encode("{\"sha\":"));
+                init?.signal?.addEventListener("abort", () => controller.error(new DOMException("aborted", "AbortError")));
+            },
+        });
+        return new Response(body, { status: 200 });
+    }) as typeof fetch;
+    const started = Date.now();
+    const r = await refreshRemoteSkills({ force: true, bundledVersions: {} });
+    expect(r.error).toBe("timed out");
+    expect(Date.now() - started).toBeLessThan(20_000); // manifest + commit lookup, 8s each
+}, 30_000);
+
 test("throttles repeat checks unless forced", async () => {
     stubFetch([{ name: "alpha-policy", version: "1.1.0" }]);
     await refreshRemoteSkills({ force: true, bundledVersions: {} });
