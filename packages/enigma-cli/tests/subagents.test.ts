@@ -253,6 +253,25 @@ test("the turn cap writes nothing for a value that is not a turn count in range"
     expect(readFileSync(file, "utf8")).toBe(generalPurposeAgent(60));
 });
 
+test("the subagent compact window rides the same override, with or without the turn cap", () => {
+    const agents = join(HOME, "subagent-window", "agents");
+    const file = join(agents, "general-purpose.md");
+    expect(applySubagentTurns(agents, 60, 120_000)).toBe(true);
+    expect(readFileSync(file, "utf8")).toContain("maxTurns: 60\nautoCompactWindow: 120000\n---");
+    expect(applySubagentTurns(agents, 60, 120_000)).toBe(false);
+    // Turn cap off, window on: the override stays, without maxTurns or the turn budget line.
+    expect(applySubagentTurns(agents, 0, 150_000)).toBe(true);
+    const text = readFileSync(file, "utf8");
+    expect(text).toContain("autoCompactWindow: 150000\n");
+    expect(text).not.toContain("maxTurns");
+    expect(text).not.toContain("turns. Past them");
+    // A window outside Claude Code's accepted range writes nothing.
+    expect(applySubagentTurns(agents, 60, 50_000)).toBe(false);
+    expect(applySubagentTurns(agents, 60, 2_000_000)).toBe(false);
+    expect(applySubagentTurns(agents, 0, 0)).toBe(true);
+    expect(existsSync(file)).toBe(false);
+});
+
 test("the turn cap comes from the global config only, never a repo's .enigma.json", () => {
     const repo = mkdtempSync(join(tmpdir(), "enigma-subagents-repo-"));
     const settings = join(HOME, "claude-local", "settings.json");

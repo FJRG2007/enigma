@@ -27,6 +27,12 @@
  * is never touched, and removes it when the cap is off. Explore and Plan keep their built-ins: they
  * are read-only and their definitions carry a model and tool list enigma cannot source.
  *
+ * THE SUBAGENT WINDOW. Claude Code 2.1.337 accepts `autoCompactWindow` in an agent definition
+ * (minimum 100k), which the settings-wide key could never do: measured with `claude -p`, a
+ * subagent defined with 100000 compacted at 93k down to 41k while its session kept the global
+ * 400k. Over two weeks of this machine's transcripts 1,157 subagents made 142k calls averaging
+ * 149k tokens of context each, so the override carries `subagent-compact-window` too.
+ *
  * Node builtins + config/util only, the deploy counterpart of subagents.ts.
  */
 
@@ -111,42 +117,44 @@ export function parseSubagentTurns(value: string): number {
  * the same work; tools and model are left out, so it inherits every tool and the session's model
  * exactly as the built-in does.
  */
-export function generalPurposeAgent(turns: number): string {
+export function generalPurposeAgent(turns: number, compactWindow = 0): string {
     return [
         "---",
         TURNS_MARKER,
         "name: general-purpose",
         "description: General-purpose agent for researching complex questions, searching for code, and executing multi-step tasks. When you are searching for a keyword or file and are not confident that you will find the right match in the first few tries use this agent to perform the search for you.",
-        `maxTurns: ${turns}`,
+        ...(turns > 0 ? [`maxTurns: ${turns}`] : []),
+        ...(compactWindow > 0 ? [`autoCompactWindow: ${compactWindow}`] : []),
         "---",
         "You are a general-purpose agent for Claude Code. Complete the task in the prompt with the tools available, then hand back a short report: what changed (absolute paths), what was verified, and what remains.",
         "",
         "- Do what was asked and nothing more. Do not create files the task does not need.",
         "- When you do not know where something lives, search broadly; then read only the parts you need.",
-        `- You have ${turns} turns. Past them you are stopped mid-task and nothing you have not reported reaches the caller. If the task will not fit, do the part that does and report exactly what remains, so a fresh agent can pick it up.`,
+        ...(turns > 0 ? [`- You have ${turns} turns. Past them you are stopped mid-task and nothing you have not reported reaches the caller. If the task will not fit, do the part that does and report exactly what remains, so a fresh agent can pick it up.`] : []),
         "- Do not spend turns waiting: run a long build, test or command once and read its result instead of polling a log or sleeping.",
         "",
     ].join("\n");
 }
 
 /**
- * Writes or removes the general-purpose override in one Claude config dir's `agents/`. A file
- * without enigma's marker is the user's own and is never replaced or deleted. Returns true when the
- * directory changed.
+ * Writes or removes the general-purpose override in one Claude config dir's `agents/`: it exists
+ * while either the turn cap or the subagent compact window is set. A file without enigma's marker
+ * is the user's own and is never replaced or deleted. Returns true when the directory changed.
  */
-export function applySubagentTurns(agentsDir: string, turns: number): boolean {
+export function applySubagentTurns(agentsDir: string, turns: number, compactWindow = 0): boolean {
     const path = join(agentsDir, "general-purpose.md");
     let current: string | null = null;
     try { current = readFileSync(path, "utf8"); } catch { /* absent */ }
     if (current !== null && !current.includes(TURNS_MARKER)) return false;
-    if (!Number.isInteger(turns)) return false;
-    if (turns <= 0) {
+    if (!Number.isInteger(turns) || !Number.isInteger(compactWindow)) return false;
+    if (compactWindow > 0 && (compactWindow < MIN_COMPACT_WINDOW || compactWindow > MAX_COMPACT_WINDOW)) return false;
+    if (turns <= 0 && compactWindow <= 0) {
         if (current === null) return false;
         rmSync(path, { force: true });
         return true;
     }
-    if (turns < MIN_SUBAGENT_TURNS || turns > MAX_SUBAGENT_TURNS) return false;
-    const next = generalPurposeAgent(turns);
+    if (turns > 0 && (turns < MIN_SUBAGENT_TURNS || turns > MAX_SUBAGENT_TURNS)) return false;
+    const next = generalPurposeAgent(Math.max(turns, 0), Math.max(compactWindow, 0));
     if (current === next) return false;
     mkdirSync(agentsDir, { recursive: true });
     writeFileSync(path, next);
@@ -169,7 +177,8 @@ export function applyClaudeSubagentWiring(settingsPath: string): boolean {
     }
     const { tokens, explicit } = configuredCompactWindow();
     if (applyCompactWindow(settingsPath, tokens, explicit)) changed = true;
-    if (applySubagentTurns(join(dirname(settingsPath), "agents"), readGlobalConfig().subagentTurns)) changed = true;
+    const global = readGlobalConfig();
+    if (applySubagentTurns(join(dirname(settingsPath), "agents"), global.subagentTurns, global.subagentCompactWindow)) changed = true;
     return changed;
 }
 

@@ -198,6 +198,13 @@ function setSubagentTurns(turns: number): ApplyResult {
     return { path, changed: true };
 }
 
+/** Persist the subagent compact window and rewrite (or remove) the general-purpose override it lives in. */
+function setSubagentCompactWindow(tokens: number): ApplyResult {
+    const path = conf.setEnigmaValue("subagentCompactWindow", tokens, "global");
+    applySubagentWiring();
+    return { path, changed: true };
+}
+
 /** Persist the codeGraph toggle and (de)register the enigma MCP server, which hosts its tools. */
 function setCodeGraph(on: boolean, scope: Scope): ApplyResult {
     const path = conf.setEnigmaToggle("codeGraph", on, scope);
@@ -519,7 +526,7 @@ const RAW_CATEGORIES: Category[] = [
             {
                 key: "compact-window",
                 label: "Auto-compact window",
-                hint: "context size, in tokens, at which Claude Code compacts the conversation and its subagents; every call re-reads the whole context, so a smaller window spends less per call; auto = Claude Code's own; enigma default: 400k",
+                hint: "context size, in tokens, at which Claude Code compacts the conversation (and subagents, unless subagent-compact-window is set); every call re-reads the whole context, so a smaller window spends less per call; auto = Claude Code's own; enigma default: 400k",
                 kind: "value",
                 globalOnly: true,
                 valueHint: "tokens, 100k-1000k, or auto (default 400k)",
@@ -541,6 +548,19 @@ const RAW_CATEGORIES: Category[] = [
                 readValue: () => (conf.readConfig().config.subagentTurns > 0 ? String(conf.readConfig().config.subagentTurns) : "off"),
                 writeValue: (value) => setSubagentTurns(parseSubagentTurns(value)),
                 checkValue: (value) => { parseSubagentTurns(value); },
+            },
+            {
+                key: "subagent-compact-window",
+                label: "Subagent compact window",
+                hint: "context size, in tokens, at which a Claude Code general-purpose subagent compacts, apart from the main conversation; each of its calls re-reads that context; auto = the session's window; enigma default: 120k",
+                kind: "value",
+                globalOnly: true,
+                valueHint: "tokens, 100k-1000k, or auto (default 120k)",
+                read: () => conf.readConfig().config.subagentCompactWindow > 0,
+                write: (value) => setSubagentCompactWindow(value ? conf.CONFIG_DEFAULTS.subagentCompactWindow : 0),
+                readValue: () => (conf.readConfig().config.subagentCompactWindow > 0 ? String(conf.readConfig().config.subagentCompactWindow) : "auto"),
+                writeValue: (value) => setSubagentCompactWindow(parseCompactWindow(value)),
+                checkValue: (value) => { parseCompactWindow(value); },
             },
             enigmaChoice("output-style", "outputStyle", "Token-efficient output", "shorter replies, sized to the question (off|lite|full|ultra); on = full; edits the memory file - restart your agent to apply", conf.OUTPUT_STYLES, "full", true),
             {

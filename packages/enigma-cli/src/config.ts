@@ -138,6 +138,12 @@ export interface EnigmaConfig {
      */
     subagentTurns: number;
     /**
+     * Auto-compact window, in tokens, for general-purpose subagents alone, written as
+     * `autoCompactWindow` in the same enigma-managed agent override (subagent-deploy.ts), so a
+     * subagent compacts sooner than the main conversation. 0 = the same window as the session.
+     */
+    subagentCompactWindow: number;
+    /**
      * Hand work across a cleared context: deliver a saved handoff to the next session on every host
      * with a session-start event, and (with relayAt) relay a long Claude Code session on its own.
      */
@@ -508,7 +514,7 @@ export const CONFIG_DEFAULTS: EnigmaConfig = {
     autoSync: true, shareSessions: true, sharedStore: false, statusline: true, statuslineRefresh: 10, searchGuard: true, gitPushGuard: true, claudeTrust: true, claudeConcise: true, kimiTrust: true, remoteSkills: true, skillUpdatePolicy: "overwrite", permissionBypass: true, autoLint: false, guardrails: true, trim: true, verify: true, verifyCommand: "", selfAudit: true, checks: true, checksLearn: true, compress: false, codeGraph: true, browser: true, browserHeadless: true, gate: true, dashboard: "off", tokenPrice: 0, tokenSpeed: 0, usageStats: false, recall: false, recallLlm: true, recallProvider: "claude-local", recallModel: "", recallApiBase: "", recallApiKey: "", proxy: false, usageApi: false, promptSecretGuard: false, promptSecretMode: "redact",
     resourceCap: 60, lowMemoryCap: 80,
     gateTrivialLines: 20,
-    subagentLimit: 2, compactWindow: 400_000, subagentTurns: 60, relay: true, relayAt: 300_000,
+    subagentLimit: 2, compactWindow: 400_000, subagentTurns: 60, subagentCompactWindow: 120_000, relay: true, relayAt: 300_000,
     planSessionLimit: 0, planWeeklyLimit: 0, planWeeklySonnetLimit: 0, planWeeklyOpusLimit: 0, planWeeklyReset: "mon 00:00",
     dashboardLive: true, dashboardPort: 0, dashboardBind: "loopback", dashboardBindAddress: "", apiPort: 8000, apiAccount: "", apiProfile: "", apiPack: "", apiRotation: "off", apiAccountPool: [], apiClientContext: true, toolPaths: {}, bypassDisabled: [], discardedSkills: [], skillAgentsOff: {}, packs: [], packAccounts: {}, gateProtectedBranches: [], gateSeverity: "warning", gateTidyBranches: true, ciWatch: true,
 };
