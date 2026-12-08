@@ -624,6 +624,9 @@ test("reads an excuse only where it cannot have been written by accident", () =>
         // The reasons that name a setting, a command or a machine failure stand alone.
         "The repo sets gate: false, so nothing to validate here.",
         "The branch is listed in gate-protected-branches.",
+        // The line the /publish command prescribes, which this check used to refuse.
+        "Released 1.89.0 (gate skipped by /publish).",
+        "Publicado 1.89.0; gate omitido por /publish.",
         "There is nothing committed to validate.",
         "The gate daemon failed to start, so nothing validated this.",
         "enigma gate doctor reports why the daemon is down.",

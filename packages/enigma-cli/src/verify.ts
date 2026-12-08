@@ -1062,6 +1062,11 @@ const GATE_DECISION_SPECIFIC = [
     "\\bgate\\s*[:=]\\s*false\\b|\\bgate\\s+is\\s+(?:off|disabled)\\b",
     "\\bgate\\s+(?:está|esta)\\s+(?:apagado|desactivado|off)\\b|\\bgate\\s+desactivad",
     "\\bgate-protected-branches\\b",
+    // The report line `/publish` itself prescribes. Invoking that command IS the user's instruction
+    // to leave the gate unrun, and its own text tells the agent to say exactly this - which this
+    // check then refused, so every /publish turn was blocked until the loop budget ran out. The
+    // command name is part of the phrase, so it cannot be written by accident.
+    "\\bgate\\s+(?:skipped|omitido|saltado)\\s+(?:by|por)\\s+/publish\\b",
 ];
 
 const GATE_CONDITION_SPECIFIC = [
