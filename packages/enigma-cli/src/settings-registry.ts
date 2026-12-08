@@ -205,6 +205,13 @@ function setSubagentCompactWindow(tokens: number): ApplyResult {
     return { path, changed: true };
 }
 
+/** Persist the mechanical subagent's model and rewrite (or remove) its agent file. */
+function setSubagentMechanicalModel(model: string): ApplyResult {
+    const path = conf.setEnigmaValue("subagentMechanicalModel", model, "global");
+    applySubagentWiring();
+    return { path, changed: true };
+}
+
 /** Persist the codeGraph toggle and (de)register the enigma MCP server, which hosts its tools. */
 function setCodeGraph(on: boolean, scope: Scope): ApplyResult {
     const path = conf.setEnigmaToggle("codeGraph", on, scope);
@@ -561,6 +568,18 @@ const RAW_CATEGORIES: Category[] = [
                 readValue: () => (conf.readConfig().config.subagentCompactWindow > 0 ? String(conf.readConfig().config.subagentCompactWindow) : "auto"),
                 writeValue: (value) => setSubagentCompactWindow(parseCompactWindow(value)),
                 checkValue: (value) => { parseCompactWindow(value); },
+            },
+            {
+                key: "subagent-mechanical-model",
+                label: "Mechanical subagent model",
+                hint: "model of a Claude Code subagent the main agent hands fully specified work to (batch edits, renames, running a build or tests and reporting); judgment work stays on the session's model; off = no such agent; enigma default: sonnet",
+                globalOnly: true,
+                choices: conf.SUBAGENT_MECHANICAL_MODELS,
+                offChoice: "off",
+                read: () => conf.readConfig().config.subagentMechanicalModel !== "off",
+                write: (value) => setSubagentMechanicalModel(value ? conf.CONFIG_DEFAULTS.subagentMechanicalModel : "off"),
+                readChoice: () => conf.readConfig().config.subagentMechanicalModel,
+                writeChoice: (value) => setSubagentMechanicalModel(value),
             },
             enigmaChoice("output-style", "outputStyle", "Token-efficient output", "shorter replies, sized to the question (off|lite|full|ultra); on = full; edits the memory file - restart your agent to apply", conf.OUTPUT_STYLES, "full", true),
             {

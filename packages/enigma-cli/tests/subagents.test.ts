@@ -19,7 +19,7 @@ process.env.HOME = HOME;
 process.env.ENIGMA_CONFIG_HOME = HOME;
 
 const { admitLaunch, recordStart, recordStop, runSubagentHook, parseSubagentLimit, parseSubagentPayload } = await import("@/subagents");
-const { applyClaudeSubagentWiring, applyCompactWindow, applySubagentTurns, generalPurposeAgent, parseCompactWindow, parseSubagentTurns } = await import("@/subagent-deploy");
+const { applyClaudeSubagentWiring, applyCompactWindow, applyMechanicalAgent, applySubagentTurns, generalPurposeAgent, mechanicalAgent, parseCompactWindow, parseSubagentTurns } = await import("@/subagent-deploy");
 
 afterAll(() => {
     rmSync(HOME, { recursive: true, force: true });
@@ -329,6 +329,62 @@ test("the subagent window follows config set, and a smaller session window bound
         expect(setting.readValue!()).toBe("auto");
         expect(readFileSync(agent, "utf8")).not.toContain("autoCompactWindow");
         expect(() => setting.checkValue!("50k")).toThrow();
+    } finally {
+        rmSync(join(HOME, ".enigma.json"), { force: true });
+        rmSync(join(HOME, ".claude"), { recursive: true, force: true });
+    }
+});
+
+test("the mechanical agent pins its model, follows the setting and leaves a user's file alone", () => {
+    const agents = join(HOME, "mechanical", "agents");
+    const file = join(agents, "mechanical.md");
+    expect(applyMechanicalAgent(agents, "sonnet", 60, 120_000)).toBe(true);
+    const text = readFileSync(file, "utf8");
+    expect(text).toContain("name: mechanical\n");
+    expect(text).toContain("model: sonnet\nmaxTurns: 60\nautoCompactWindow: 120000\n---");
+    expect(text).toContain("stop and report that instead of deciding");
+    expect(applyMechanicalAgent(agents, "sonnet", 60, 120_000)).toBe(false);
+    expect(applyMechanicalAgent(agents, "haiku", 60, 120_000)).toBe(true);
+    expect(readFileSync(file, "utf8")).toBe(mechanicalAgent("haiku", 60, 120_000));
+    expect(applyMechanicalAgent(agents, "off", 60)).toBe(true);
+    expect(existsSync(file)).toBe(false);
+    expect(applyMechanicalAgent(agents, "off", 60)).toBe(false);
+    // A file without enigma's marker is the user's: neither rewritten nor deleted.
+    writeFileSync(file, "---\nname: mechanical\ndescription: mine\n---\nmine\n");
+    expect(applyMechanicalAgent(agents, "sonnet", 60)).toBe(false);
+    expect(applyMechanicalAgent(agents, "off", 60)).toBe(false);
+    expect(readFileSync(file, "utf8")).toContain("description: mine");
+});
+
+test("the mechanical agent writes nothing for a model or count that could inject frontmatter", () => {
+    const agents = join(HOME, "mechanical-invalid", "agents");
+    const file = join(agents, "mechanical.md");
+    const cases: [string, number, number][] = [
+        ["opus\ntools: Bash", 60, 0],
+        ["sonnet", "60\nmodel: opus" as unknown as number, 0],
+        ["sonnet", 5, 0],
+        ["sonnet", 60, 50_000],
+    ];
+    for (const [model, turns, window] of cases) {
+        expect(applyMechanicalAgent(agents, model, turns, window)).toBe(false);
+        expect(existsSync(file)).toBe(false);
+    }
+});
+
+test("the mechanical model setting writes the agent file and off removes it", async () => {
+    const { ALL_SETTINGS } = await import("@/settings-registry");
+    const setting = ALL_SETTINGS.find((s) => s.key === "subagent-mechanical-model")!;
+    const file = join(HOME, ".claude", "agents", "mechanical.md");
+    mkdirSync(join(HOME, ".claude"), { recursive: true });
+    try {
+        setting.writeChoice!("haiku", "global");
+        expect(setting.readChoice!()).toBe("haiku");
+        expect(readFileSync(file, "utf8")).toContain("model: haiku\n");
+        setting.write(false, "global");
+        expect(setting.readChoice!()).toBe("off");
+        expect(existsSync(file)).toBe(false);
+        setting.write(true, "global");
+        expect(readFileSync(file, "utf8")).toContain("model: sonnet\n");
     } finally {
         rmSync(join(HOME, ".enigma.json"), { force: true });
         rmSync(join(HOME, ".claude"), { recursive: true, force: true });

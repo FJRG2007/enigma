@@ -38,7 +38,7 @@
 
 import { readJson } from "./util";
 import { dirname, join } from "node:path";
-import { readConfig, readGlobalConfig } from "./config";
+import { readConfig, readGlobalConfig, SUBAGENT_MECHANICAL_MODELS } from "./config";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { applyClaudeHook, claudeGlobalSettings } from "./claude-hooks";
 
@@ -161,6 +161,64 @@ export function applySubagentTurns(agentsDir: string, turns: number, compactWind
     return true;
 }
 
+/** Frontmatter comment that marks the mechanical agent as enigma's to rewrite or remove. */
+const MECHANICAL_MARKER = "# enigma-managed: subagent-mechanical";
+
+/**
+ * The mechanical agent: fully specified work on a cheaper model. A routing hint in the
+ * general-purpose description does not work: measured with `claude -p` on 2.1.339, an Opus parent
+ * told there to pass a cheaper model for mechanical work still launched it on Opus. A separate agent
+ * type with `model` pinned does: the same parent routed "run git status and report" to it (Sonnet)
+ * and kept "find out why and propose a structure" on its own model. The agent stops on any judgment
+ * call the prompt left open, so a misrouted task comes back instead of being decided on the cheaper
+ * model. Turns and window match the general-purpose override.
+ */
+export function mechanicalAgent(model: string, turns: number, compactWindow = 0): string {
+    return [
+        "---",
+        MECHANICAL_MARKER,
+        "name: mechanical",
+        "description: Runs fully specified mechanical work on a faster model - a listed or scripted batch edit, a rename, running a build, test suite or command and reporting its output, collecting stated facts from named files. Use it instead of general-purpose whenever the prompt leaves no design, debugging or judgment call open.",
+        `model: ${model}`,
+        ...(turns > 0 ? [`maxTurns: ${turns}`] : []),
+        ...(compactWindow > 0 ? [`autoCompactWindow: ${compactWindow}`] : []),
+        "---",
+        "You run fully specified mechanical tasks. Do exactly what the prompt lists, verify it, and hand back a short report: what changed (absolute paths), what was verified, and what remains.",
+        "",
+        "- If the task turns out to need a decision the prompt did not settle (a design choice, a cause to diagnose, an ambiguous instruction), stop and report that instead of deciding.",
+        "- Do not create files the task does not need.",
+        ...(turns > 0 ? [`- You have ${turns} turns. Past them you are stopped mid-task; if the task will not fit, do the part that does and report exactly what remains.`] : []),
+        "- Do not spend turns waiting: run a long build, test or command once and read its result instead of polling a log or sleeping.",
+        "",
+    ].join("\n");
+}
+
+/**
+ * Writes or removes the mechanical agent in one Claude config dir's `agents/`. An unknown model or
+ * "off" removes it. A file without enigma's marker is the user's own and is never replaced or
+ * deleted. Returns true when the directory changed.
+ */
+export function applyMechanicalAgent(agentsDir: string, model: string, turns: number, compactWindow = 0): boolean {
+    const path = join(agentsDir, "mechanical.md");
+    let current: string | null = null;
+    try { current = readFileSync(path, "utf8"); } catch { /* absent */ }
+    if (current !== null && !current.includes(MECHANICAL_MARKER)) return false;
+    if (model === "off" || !SUBAGENT_MECHANICAL_MODELS.includes(model as never)) {
+        if (current === null) return false;
+        rmSync(path, { force: true });
+        return true;
+    }
+    // Values reach the frontmatter verbatim: anything but an in-range integer writes nothing.
+    if (!Number.isInteger(turns) || !Number.isInteger(compactWindow)) return false;
+    if (turns > 0 && (turns < MIN_SUBAGENT_TURNS || turns > MAX_SUBAGENT_TURNS)) return false;
+    if (compactWindow > 0 && (compactWindow < MIN_COMPACT_WINDOW || compactWindow > MAX_COMPACT_WINDOW)) return false;
+    const next = mechanicalAgent(model, Math.max(turns, 0), Math.max(compactWindow, 0));
+    if (current === next) return false;
+    mkdirSync(agentsDir, { recursive: true });
+    writeFileSync(path, next);
+    return true;
+}
+
 /** The configured compact window, and whether a config file sets it rather than the default. */
 function configuredCompactWindow(): { tokens: number; explicit: boolean; } {
     const { config, sources } = readConfig();
@@ -168,7 +226,7 @@ function configuredCompactWindow(): { tokens: number; explicit: boolean; } {
     return { tokens: config.compactWindow, explicit };
 }
 
-/** Installs the three subagent hooks, the compact window and the turn cap into one Claude config dir. */
+/** Installs the three subagent hooks, the compact window, the turn cap and the mechanical agent into one Claude config dir. */
 export function applyClaudeSubagentWiring(settingsPath: string): boolean {
     let changed = false;
     for (const { event, phase, matcher } of HOOKS) {
@@ -180,6 +238,7 @@ export function applyClaudeSubagentWiring(settingsPath: string): boolean {
     const global = readGlobalConfig();
     const window = global.subagentCompactWindow > 0 && tokens > 0 ? Math.min(global.subagentCompactWindow, tokens) : global.subagentCompactWindow;
     if (applySubagentTurns(join(dirname(settingsPath), "agents"), global.subagentTurns, window)) changed = true;
+    if (applyMechanicalAgent(join(dirname(settingsPath), "agents"), global.subagentMechanicalModel, global.subagentTurns, window)) changed = true;
     return changed;
 }
 

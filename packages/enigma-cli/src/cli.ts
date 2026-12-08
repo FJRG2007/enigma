@@ -543,6 +543,7 @@ Config keys: commit-emoji, update-notifier, auto-sync, share-sessions, shared-st
              fullscreen, statusline, parallel-subagents, subagent-limit (0-20|off),
              compact-window (100k-1000k|auto), subagent-turns (10-500|off),
              subagent-compact-window (100k-1000k|auto),
+             subagent-mechanical-model (off|sonnet|haiku),
              output-style (off|lite|full|ultra),
              minimal-code (off|lite|full|ultra), compress, claude-attribution,
              claude-survey, claude-trust, claude-concise, kimi-trust, gh-telemetry,
@@ -740,7 +741,7 @@ No arguments opens the interactive menu; 'config <key> <on|off>' sets one.
                  of "<key>": <value> (true/false = on/off).
 
 Keys: commit-emoji, update-notifier, auto-sync, share-sessions, shared-store, remote-skills, fullscreen, statusline,
-parallel-subagents, subagent-limit, compact-window, subagent-turns, subagent-compact-window, output-style, minimal-code, compress, recall, codegraph, gate,
+parallel-subagents, subagent-limit, compact-window, subagent-turns, subagent-compact-window, subagent-mechanical-model, output-style, minimal-code, compress, recall, codegraph, gate,
 guardrails, trim, verify, dashboard, dashboard-bind, claude-attribution, claude-survey,
 claude-trust, gh-telemetry, permission-bypass, bypass-claude, bypass-codex, bypass-opencode.`,
 

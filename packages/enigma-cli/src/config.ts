@@ -27,6 +27,13 @@ export type OutputStyle = "off" | "lite" | "full" | "ultra";
 export const OUTPUT_STYLES: readonly OutputStyle[] = ["off", "lite", "full", "ultra"];
 
 /**
+ * Model of the enigma-managed `mechanical` subagent (subagent-deploy.ts): fully specified work
+ * routed off the session's model. "off" removes the agent, so every launch inherits the session's.
+ */
+export type SubagentMechanicalModel = "off" | "sonnet" | "haiku";
+export const SUBAGENT_MECHANICAL_MODELS: readonly SubagentMechanicalModel[] = ["off", "sonnet", "haiku"];
+
+/**
  * Minimal-code (anti-overengineering) intensity. "off" disables it; the rest grade how
  * aggressively the agent prefers the laziest solution that works, deployed as a memory-file
  * section (see skills.ts renderMemory) keyed to anti-overengineering-policy. "lite" only
@@ -143,6 +150,11 @@ export interface EnigmaConfig {
      * subagent compacts sooner than the main conversation. 0 = the same window as the session.
      */
     subagentCompactWindow: number;
+    /**
+     * Model the enigma-managed `mechanical` subagent runs on: the main agent routes fully specified
+     * work (batch edits, renames, running a build or tests and reporting) to it. "off" = no agent.
+     */
+    subagentMechanicalModel: SubagentMechanicalModel;
     /**
      * Hand work across a cleared context: deliver a saved handoff to the next session on every host
      * with a session-start event, and (with relayAt) relay a long Claude Code session on its own.
@@ -516,7 +528,7 @@ export const CONFIG_DEFAULTS: EnigmaConfig = {
     autoSync: true, shareSessions: true, sharedStore: false, statusline: true, statuslineRefresh: 10, searchGuard: true, gitPushGuard: true, claudeTrust: true, claudeConcise: true, kimiTrust: true, remoteSkills: true, skillUpdatePolicy: "overwrite", permissionBypass: true, autoLint: false, guardrails: true, trim: true, verify: true, verifyCommand: "", selfAudit: true, checks: true, checksLearn: true, compress: false, codeGraph: true, browser: true, browserHeadless: true, worktreeGuard: true, gate: true, dashboard: "off", tokenPrice: 0, tokenSpeed: 0, usageStats: false, recall: false, recallLlm: true, recallProvider: "claude-local", recallModel: "", recallApiBase: "", recallApiKey: "", proxy: false, usageApi: false, promptSecretGuard: false, promptSecretMode: "redact",
     resourceCap: 60, lowMemoryCap: 80,
     gateTrivialLines: 20,
-    subagentLimit: 2, compactWindow: 400_000, subagentTurns: 60, subagentCompactWindow: 120_000, relay: true, relayAt: 300_000,
+    subagentLimit: 2, compactWindow: 400_000, subagentTurns: 60, subagentCompactWindow: 120_000, subagentMechanicalModel: "sonnet", relay: true, relayAt: 300_000,
     planSessionLimit: 0, planWeeklyLimit: 0, planWeeklySonnetLimit: 0, planWeeklyOpusLimit: 0, planWeeklyReset: "mon 00:00",
     dashboardLive: true, dashboardPort: 0, dashboardBind: "loopback", dashboardBindAddress: "", apiPort: 8000, apiAccount: "", apiProfile: "", apiPack: "", apiRotation: "off", apiAccountPool: [], apiClientContext: true, toolPaths: {}, bypassDisabled: [], discardedSkills: [], skillAgentsOff: {}, packs: [], packAccounts: {}, gateProtectedBranches: [], gateSeverity: "warning", gateTidyBranches: true, ciWatch: true,
 };
@@ -540,6 +552,7 @@ export const CONFIG_CHOICES: Partial<Record<EnigmaConfigKey, readonly string[]>>
     recallProvider: RECALL_PROVIDERS,
     gateSeverity: GATE_SEVERITIES,
     apiRotation: API_ROTATIONS,
+    subagentMechanicalModel: SUBAGENT_MECHANICAL_MODELS,
 };
 
 function configPath(scope: "global" | "local"): string {
