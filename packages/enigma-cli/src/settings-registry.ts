@@ -103,6 +103,8 @@ export interface Setting {
     valueHint?: string;
     /** What a blank value means, shown instead of "(default)" when that word would mislead. */
     unsetLabel?: string;
+    /** How readValue shows a stored 0 ("auto", "off"), so a default of 0 is reported the same way. */
+    zeroLabel?: string;
     readValue?(scope: Scope): string;
     writeValue?(value: string, scope: Scope): ApplyResult;
     /**
@@ -563,6 +565,7 @@ const RAW_CATEGORIES: Category[] = [
                 kind: "value",
                 globalOnly: true,
                 valueHint: "tokens, 100k-1000k, or auto (default auto)",
+                zeroLabel: "auto",
                 read: () => conf.readConfig().config.subagentCompactWindow > 0,
                 write: (value) => setSubagentCompactWindow(value ? conf.CONFIG_DEFAULTS.subagentCompactWindow : 0),
                 readValue: () => (conf.readConfig().config.subagentCompactWindow > 0 ? String(conf.readConfig().config.subagentCompactWindow) : "auto"),

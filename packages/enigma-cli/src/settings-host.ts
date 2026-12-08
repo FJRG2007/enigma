@@ -72,7 +72,8 @@ function defaultOf(s: Setting): unknown {
     const field = fieldOf(s.key);
     if (!field || s.secret) return null;
     const def = CONFIG_DEFAULTS[field];
-    return kindOf(s) === "value" ? String(def) : def;
+    if (kindOf(s) !== "value") return def;
+    return def === 0 && s.zeroLabel ? s.zeroLabel : String(def);
 }
 
 function currentOf(s: Setting, scope: Scope): unknown {
