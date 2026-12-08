@@ -4151,6 +4151,9 @@ var ROUTE_LOADING_FILE = /(?:^|[\\/])loading\.(?:tsx|jsx)$/;
 var SCREEN_PLACEHOLDER_DECL = /^\s*(?:export\s+)?(?:default\s+)?(?:function\s+|const\s+)(\w*(?:Page|Screen|Route)(?:Skeleton|Loading|Loader|Placeholder|Fallback))\b/;
 var PLACEHOLDER_ELEMENT = /<\s*\w*(?:Skeleton|Shimmer|Placeholder)\b|animate-pulse/;
 var STATIC_COPY = /\{\s*(?:t|i18n\._|intl\.formatMessage|formatMessage)\s*\(|<\s*Trans\b|\b(?:title|heading|label|description)\s*=\s*(?:"[^"]+"|'[^']+'|\{\s*(?:t|i18n\._)\s*\()/;
+var COPY_COMPONENT = /<\s*[A-Z]\w*(?:Header|Heading|Title|Toolbar|Tabs|Breadcrumbs?)\b[^<>]*\/>/;
+var LITERAL_TEXT = />\s*\p{Lu}[\p{L}\p{N} ,.'&:%/()!?-]{2,60}\s*</u;
+var LITERAL_TEXT_LINE = /^\s*\p{Lu}[\p{L}\p{N} ,.'&:%/()!?-]{2,60}\s*$/u;
 var ALLOW_STATIC_SKELETON = /enigma:allow-static-skeleton/;
 function staticCopySkeletoned(content, file) {
   if (!PLACEHOLDER_ELEMENT.test(content)) return [];
@@ -4177,7 +4180,8 @@ function staticCopySkeletoned(content, file) {
       if (ALLOW_STATIC_SKELETON.test(body)) marked = true;
       if (COMMENT_LINE.test(body)) continue;
       if (PLACEHOLDER_ELEMENT.test(body)) placeholders++;
-      if (VIEW_CHROME_HEADING.test(body) || VIEW_CHROME_TEXT.test(body) || STATIC_COPY.test(body)) copy = true;
+      const textLine = LITERAL_TEXT_LINE.test(body) && />\s*$/.test(lines[j - 1] ?? "") && /^\s*</.test(lines[j + 1] ?? "");
+      if (VIEW_CHROME_HEADING.test(body) || LITERAL_TEXT.test(body) || textLine || STATIC_COPY.test(body) || COPY_COMPONENT.test(body)) copy = true;
     }
     if (marked || copy || placeholders === 0) continue;
     const name = SCREEN_PLACEHOLDER_DECL.exec(lines[i])?.[1] ?? "the route's loading frame";

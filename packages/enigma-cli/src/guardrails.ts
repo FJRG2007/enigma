@@ -4261,6 +4261,13 @@ const PLACEHOLDER_ELEMENT = /<\s*\w*(?:Skeleton|Shimmer|Placeholder)\b|animate-p
 /** Copy drawn as itself: translated text, or a literal title/label handed to a component. */
 const STATIC_COPY = /\{\s*(?:t|i18n\._|intl\.formatMessage|formatMessage)\s*\(|<\s*Trans\b|\b(?:title|heading|label|description)\s*=\s*(?:"[^"]+"|'[^']+'|\{\s*(?:t|i18n\._)\s*\()/;
 
+/** The page's own chrome reused in the frame: `<DownloadsHeader />`, `<SettingsTabs />`. */
+const COPY_COMPONENT = /<\s*[A-Z]\w*(?:Header|Heading|Title|Toolbar|Tabs|Breadcrumbs?)\b[^<>]*\/>/;
+
+/** A literal text node in any script, on one line or alone between its tags. */
+const LITERAL_TEXT = />\s*\p{Lu}[\p{L}\p{N} ,.'&:%/()!?-]{2,60}\s*</u;
+const LITERAL_TEXT_LINE = /^\s*\p{Lu}[\p{L}\p{N} ,.'&:%/()!?-]{2,60}\s*$/u;
+
 const ALLOW_STATIC_SKELETON = /enigma:allow-static-skeleton/;
 
 /**
@@ -4302,7 +4309,8 @@ export function staticCopySkeletoned(content: string, file: string): { line: num
             if (ALLOW_STATIC_SKELETON.test(body)) marked = true;
             if (COMMENT_LINE.test(body)) continue;
             if (PLACEHOLDER_ELEMENT.test(body)) placeholders++;
-            if (VIEW_CHROME_HEADING.test(body) || VIEW_CHROME_TEXT.test(body) || STATIC_COPY.test(body)) copy = true;
+            const textLine = LITERAL_TEXT_LINE.test(body) && />\s*$/.test(lines[j - 1] ?? "") && /^\s*</.test(lines[j + 1] ?? "");
+            if (VIEW_CHROME_HEADING.test(body) || LITERAL_TEXT.test(body) || textLine || STATIC_COPY.test(body) || COPY_COMPONENT.test(body)) copy = true;
         }
         if (marked || copy || placeholders === 0) continue;
         const name = SCREEN_PLACEHOLDER_DECL.exec(lines[i]!)?.[1] ?? "the route's loading frame";

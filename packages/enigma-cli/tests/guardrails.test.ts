@@ -1069,6 +1069,16 @@ test("a loading frame that draws its copy and greys only the data passes", () =>
     expect(checkFile("src/app/downloads/loading.tsx", translated, null, "diff")).toEqual([]);
     const prop = real.replace("<h1>Downloads</h1>", "<PageShell title=\"Downloads\" />");
     expect(checkFile("src/app/downloads/loading.tsx", prop, null, "diff")).toEqual([]);
+    // The page's own header reused in the frame, and literal copy in any script or split across lines.
+    const header = real.replace("<h1>Downloads</h1>", "<DownloadsHeader />");
+    expect(checkFile("src/app/downloads/loading.tsx", header, null, "diff")).toEqual([]);
+    const accented = real.replace("<h1>Downloads</h1>", "<span>Configuración</span>");
+    expect(checkFile("src/app/downloads/loading.tsx", accented, null, "diff")).toEqual([]);
+    const split = real.replace("<h1>Downloads</h1>", "<span>\n                Descargas recientes\n            </span>");
+    expect(checkFile("src/app/downloads/loading.tsx", split, null, "diff")).toEqual([]);
+    // A skeleton named like a header is still a placeholder, not copy.
+    const greyHeader = real.replace("<h1>Downloads</h1>", "<PageHeaderSkeleton />");
+    expect(checkFile("src/app/downloads/loading.tsx", greyHeader, null, "diff").map((f) => f.ruleId)).toEqual(["fe-skeleton-over-static-copy"]);
     // A region skeleton (rows, a card) is not a screen: it has no copy of its own to draw.
     const rows = ["export function RowsSkeleton() {", "    return <Skeleton className=\"h-10 w-full\" />;", "}"].join("\n");
     expect(checkFile("src/components/rows.tsx", rows, null, "diff")).toEqual([]);
