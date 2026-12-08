@@ -1291,6 +1291,22 @@ var BUILTIN_RULES = [
     skill: "frontend-policy"
   },
   {
+    id: "fe-skeleton-over-static-copy",
+    label: "A loading frame draws the copy it already knows",
+    files: ["*.tsx", "*.jsx"],
+    excludeFiles: ["*.test.*", "*.spec.*", "*.stories.*", "**/tests/**", "**/__tests__/**", "**/dist/**", "dist/**", "**/build/**", "build/**", "**/.next/**", ".next/**", "**/node_modules/**"],
+    scope: "file",
+    // The report the scope rules could not catch: "pages like Downloads are all skeleton on entry
+    // when almost everything shown is static". The frame was a placeholder shaped like the page,
+    // which every other rule accepts, with a grey bar where the title goes. MEASURED over 18545
+    // distinct non-test UI files: 19 hits, all genuine. DIFF stage: those 19 are a standing backlog.
+    stage: "diff",
+    fileCheck: "fe-skeleton-over-static-copy",
+    message: "This loading frame greys out the whole screen, the title included, so the page feels slower than it is: everything it draws is a placeholder. The title, description, tabs, field labels, column headers, filters and button text do not depend on the request - draw them as themselves, in their final position, and put a placeholder only where a value from the response goes (the rows, the numbers, the record's fields). A skeleton shaped like the whole page is still a whole-page skeleton. Mark the line above `enigma:allow-static-skeleton` when the screen genuinely shows nothing that is known before the response (frontend-policy).",
+    severity: "block",
+    skill: "frontend-policy"
+  },
+  {
     id: "fe-nav-flat-list",
     label: "A long sidebar is grouped into labelled sections",
     files: ["*.tsx", "*.jsx", "*.ts", "*.js", "*.vue", "*.svelte", "*.astro"],
@@ -3197,6 +3213,7 @@ var FILE_CHECKS = {
   "fe-virtual-list-hand-rolled": (content) => handRolledVirtualList(content),
   "fe-page-await-no-boundary": (content, file) => pageAwaitWithoutBoundary(content, file),
   "fe-lazy-blank-fallback": (content) => lazyBlankFallback(content),
+  "fe-skeleton-over-static-copy": (content, file) => staticCopySkeletoned(content, file),
   "fe-nav-flat-list": (content) => navFlatList(content),
   "ts-import-extension": (content, file) => extensionImports(content, file),
   "ts-alias-deep-relative": (content, file) => deepRelativeImports(content, file),
@@ -4127,6 +4144,42 @@ function lazyBlankFallback(content) {
     if (filled.has(name[0].toUpperCase() + name.slice(1))) {
       out.push({ line: i + 1, detail: `\`${name}\` is filled by a dynamic import, and the component renders nothing until it arrives` });
     }
+  }
+  return out;
+}
+var ROUTE_LOADING_FILE = /(?:^|[\\/])loading\.(?:tsx|jsx)$/;
+var SCREEN_PLACEHOLDER_DECL = /^\s*(?:export\s+)?(?:default\s+)?(?:function\s+|const\s+)(\w*(?:Page|Screen|Route)(?:Skeleton|Loading|Loader|Placeholder|Fallback))\b/;
+var PLACEHOLDER_ELEMENT = /<\s*\w*(?:Skeleton|Shimmer|Placeholder)\b|animate-pulse/;
+var STATIC_COPY = /\{\s*(?:t|i18n\._|intl\.formatMessage|formatMessage)\s*\(|<\s*Trans\b|\b(?:title|heading|label|description)\s*=\s*(?:"[^"]+"|'[^']+'|\{\s*(?:t|i18n\._)\s*\()/;
+var ALLOW_STATIC_SKELETON = /enigma:allow-static-skeleton/;
+function staticCopySkeletoned(content, file) {
+  if (!PLACEHOLDER_ELEMENT.test(content)) return [];
+  const lines = content.split("\n");
+  const anchors = [];
+  if (ROUTE_LOADING_FILE.test(file)) {
+    const main = lines.findIndex((line) => /\bexport\s+default\b/.test(line) && !COMMENT_LINE.test(line));
+    if (main >= 0) anchors.push(main);
+  }
+  lines.forEach((line, i) => {
+    if (!anchors.includes(i) && SCREEN_PLACEHOLDER_DECL.test(line) && !COMMENT_LINE.test(line)) anchors.push(i);
+  });
+  const out = [];
+  for (const i of anchors.sort((a, b) => a - b)) {
+    if (ALLOW_STATIC_SKELETON.test(lines[i - 1] ?? "")) continue;
+    let placeholders = 0;
+    let copy = false;
+    let marked = false;
+    for (let j = i; j < lines.length && j - i < VIEW_BODY_LOOKAHEAD; j++) {
+      const body = lines[j];
+      if (j > i && /^\}/.test(body)) break;
+      if (ALLOW_STATIC_SKELETON.test(body)) marked = true;
+      if (COMMENT_LINE.test(body)) continue;
+      if (PLACEHOLDER_ELEMENT.test(body)) placeholders++;
+      if (VIEW_CHROME_HEADING.test(body) || VIEW_CHROME_TEXT.test(body) || STATIC_COPY.test(body)) copy = true;
+    }
+    if (marked || copy || placeholders === 0) continue;
+    const name = SCREEN_PLACEHOLDER_DECL.exec(lines[i])?.[1] ?? "the route's loading frame";
+    out.push({ line: i + 1, detail: `${name} draws ${placeholders} placeholder line(s) and no title, label or literal copy: the copy known before the request is grey too` });
   }
   return out;
 }
@@ -5957,6 +6010,7 @@ export {
   shellCommandFromValues,
   sparklesIcon,
   sqlBuiltFromValues,
+  staticCopySkeletoned,
   staticViewportHeight,
   storedFileServedInline,
   summarizeLedger,

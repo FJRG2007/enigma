@@ -17,7 +17,7 @@ enforced, at near-zero cost in the main agent's context.
   (`.agents/checks/`). A later layer replaces or disables an earlier one.
 - Built-ins: code-highlighting, live-validation, icon-actions, data-view-affordances, live-state, forms-on-demand
   (optimistic mutations, and derived views - order, counts, previews - recomputed on every change
-  source; the stale chat-list order bug), scale-security-privacy, data-at-scale (a UI over data users create without limit: virtualized cursor pages, pickers with server search, bulk work and export as server jobs), row-wraps-not-squeezes (text beside fixed-size controls wraps the row on a narrow screen instead of being squeezed into a tower of lines).
+  source; the stale chat-list order bug), scale-security-privacy, data-at-scale (a UI over data users create without limit: virtualized cursor pages, pickers with server search, bulk work and export as server jobs), row-wraps-not-squeezes (text beside fixed-size controls wraps the row on a narrow screen instead of being squeezed into a tower of lines), skeleton-scope (a loading state greys out only response values, never the title, labels and buttons the screen already knows; the cross-file half of `fe-skeleton-over-static-copy`).
 - The `when` prefilter is the deterministic lever against judge false positives: a small model
   ignored a written exception (a chat sidebar asked for pagination) until the prefilter stopped
   sending non-table lists to the table check at all.

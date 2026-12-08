@@ -1012,6 +1012,58 @@ test("the view-skeleton hatch exempts the guard it marks, not the whole file", (
     expect(found[0]!.line).toBe(7);
 });
 
+test("a loading frame that greys out the page title is reported", () => {
+    // The report: a Downloads page that is all skeleton on entry although nearly everything on it
+    // is static. The frame is a placeholder shaped like the page, so the scope rules accept it.
+    const greyed = [
+        "import { Skeleton } from \"@/components/ui/skeleton\";",
+        "",
+        "export default function DownloadsLoading() {",
+        "    return (",
+        "        <div className=\"space-y-6\">",
+        "            <Skeleton className=\"h-8 w-40\" />",
+        "            <Skeleton className=\"h-4 w-72\" />",
+        "            <Skeleton className=\"h-64 w-full\" />",
+        "        </div>",
+        "    );",
+        "}",
+    ].join("\n");
+    const found = checkFile("src/app/downloads/loading.tsx", greyed, null, "diff");
+    expect(found.map((f) => f.ruleId)).toEqual(["fe-skeleton-over-static-copy"]);
+    expect(found[0]!.severity).toBe("block");
+    expect(found[0]!.line).toBe(3);
+    // The same body under a screen-level name, in any file.
+    const named = greyed.replace("export default function DownloadsLoading", "export function DownloadsPageSkeleton");
+    expect(checkFile("src/components/skeletons.tsx", named, null, "diff").map((f) => f.ruleId)).toEqual(["fe-skeleton-over-static-copy"]);
+    // The edit stage sees whole files, where this backlog already exists.
+    expect(checkFile("src/app/downloads/loading.tsx", greyed, null)).toEqual([]);
+});
+
+test("a loading frame that draws its copy and greys only the data passes", () => {
+    const real = [
+        "export default function DownloadsLoading() {",
+        "    return (",
+        "        <div className=\"space-y-6\">",
+        "            <h1>Downloads</h1>",
+        "            <RowsSkeleton rows={8} />",
+        "        </div>",
+        "    );",
+        "}",
+    ].join("\n");
+    expect(checkFile("src/app/downloads/loading.tsx", real, null, "diff")).toEqual([]);
+    // Translated or prop-passed copy is copy too.
+    const translated = real.replace("<h1>Downloads</h1>", "<PageTitle>{t(\"downloads.title\")}</PageTitle>");
+    expect(checkFile("src/app/downloads/loading.tsx", translated, null, "diff")).toEqual([]);
+    const prop = real.replace("<h1>Downloads</h1>", "<PageShell title=\"Downloads\" />");
+    expect(checkFile("src/app/downloads/loading.tsx", prop, null, "diff")).toEqual([]);
+    // A region skeleton (rows, a card) is not a screen: it has no copy of its own to draw.
+    const rows = ["export function RowsSkeleton() {", "    return <Skeleton className=\"h-10 w-full\" />;", "}"].join("\n");
+    expect(checkFile("src/components/rows.tsx", rows, null, "diff")).toEqual([]);
+    // The escape hatch, for a screen with nothing known before the response.
+    const allowed = ["// enigma:allow-static-skeleton", "export function GuestPageSkeleton() {", "    return <Skeleton className=\"h-40 w-full\" />;", "}"].join("\n");
+    expect(checkFile("src/components/guest.tsx", allowed, null, "diff")).toEqual([]);
+});
+
 test("the react-query status comparison and the dotted read are blanked views too", () => {
     // Both shapes were captured by the guard regex and then rejected by the loading test, which was
     // anchored on a bare identifier - so the two commonest spellings of the defect never reported.
