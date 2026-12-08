@@ -4157,7 +4157,9 @@ function staticCopySkeletoned(content, file) {
   const lines = content.split("\n");
   const anchors = [];
   if (ROUTE_LOADING_FILE.test(file)) {
-    const main = lines.findIndex((line) => /\bexport\s+default\b/.test(line) && !COMMENT_LINE.test(line));
+    let main = lines.findIndex((line) => /\bexport\s+default\b/.test(line) && !COMMENT_LINE.test(line));
+    const named = main >= 0 ? /\bexport\s+default\s+([A-Za-z_$][\w$]*)\s*;?\s*$/.exec(lines[main]) : null;
+    if (named) main = lines.findIndex((line) => new RegExp(`^\\s*(?:function\\s+|const\\s+)${named[1]}\\b`).test(line));
     if (main >= 0) anchors.push(main);
   }
   lines.forEach((line, i) => {
@@ -4171,7 +4173,7 @@ function staticCopySkeletoned(content, file) {
     let marked = false;
     for (let j = i; j < lines.length && j - i < VIEW_BODY_LOOKAHEAD; j++) {
       const body = lines[j];
-      if (j > i && /^\}/.test(body)) break;
+      if (j > i && /^(?:\}|\);?\s*$)/.test(body)) break;
       if (ALLOW_STATIC_SKELETON.test(body)) marked = true;
       if (COMMENT_LINE.test(body)) continue;
       if (PLACEHOLDER_ELEMENT.test(body)) placeholders++;

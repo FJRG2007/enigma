@@ -1037,6 +1037,19 @@ test("a loading frame that greys out the page title is reported", () => {
     expect(checkFile("src/components/skeletons.tsx", named, null, "diff").map((f) => f.ruleId)).toEqual(["fe-skeleton-over-static-copy"]);
     // The edit stage sees whole files, where this backlog already exists.
     expect(checkFile("src/app/downloads/loading.tsx", greyed, null)).toEqual([]);
+    // An arrow component ends at its `);` - copy in the NEXT component does not clear it.
+    const arrow = [
+        "export const DownloadsPageSkeleton = () => (",
+        "    <div><Skeleton className=\"h-8 w-40\" /></div>",
+        ");",
+        "export function Other() {",
+        "    return <h1>Other</h1>;",
+        "}",
+    ].join("\n");
+    expect(checkFile("src/components/skeletons.tsx", arrow, null, "diff").map((f) => f.line)).toEqual([1]);
+    // `export default Loading;` at the bottom anchors on the declaration it names.
+    const bottom = ["function Loading() {", "    return <Skeleton className=\"h-8 w-40\" />;", "}", "export default Loading;"].join("\n");
+    expect(checkFile("src/app/downloads/loading.tsx", bottom, null, "diff").map((f) => f.line)).toEqual([1]);
 });
 
 test("a loading frame that draws its copy and greys only the data passes", () => {

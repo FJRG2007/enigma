@@ -4280,7 +4280,10 @@ export function staticCopySkeletoned(content: string, file: string): { line: num
     const lines = content.split("\n");
     const anchors: number[] = [];
     if (ROUTE_LOADING_FILE.test(file)) {
-        const main = lines.findIndex((line) => /\bexport\s+default\b/.test(line) && !COMMENT_LINE.test(line));
+        let main = lines.findIndex((line) => /\bexport\s+default\b/.test(line) && !COMMENT_LINE.test(line));
+        // `export default Loading;` at the bottom: anchor on the declaration it names instead.
+        const named = main >= 0 ? /\bexport\s+default\s+([A-Za-z_$][\w$]*)\s*;?\s*$/.exec(lines[main]!) : null;
+        if (named) main = lines.findIndex((line) => new RegExp(`^\\s*(?:function\\s+|const\\s+)${named[1]}\\b`).test(line));
         if (main >= 0) anchors.push(main);
     }
     lines.forEach((line, i) => {
@@ -4294,7 +4297,8 @@ export function staticCopySkeletoned(content: string, file: string): { line: num
         let marked = false;
         for (let j = i; j < lines.length && j - i < VIEW_BODY_LOOKAHEAD; j++) {
             const body = lines[j]!;
-            if (j > i && /^\}/.test(body)) break; // the component's own closing brace, at column 0
+            // The component's own end at column 0: `}` for a function, `);` for an arrow returning JSX.
+            if (j > i && /^(?:\}|\);?\s*$)/.test(body)) break;
             if (ALLOW_STATIC_SKELETON.test(body)) marked = true;
             if (COMMENT_LINE.test(body)) continue;
             if (PLACEHOLDER_ELEMENT.test(body)) placeholders++;
