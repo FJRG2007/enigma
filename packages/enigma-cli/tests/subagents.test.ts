@@ -124,6 +124,32 @@ test("a slot is freed at once when Claude Code recorded the subagent as finished
     expect(existsSync(join(dir(s), "run-busy"))).toBe(true);
 });
 
+test("a subagent stopped inside a tool call or mid model call frees its slot at once", () => {
+    // Measured on 2.1.339: stopped inside a tool, the entry reads "... for tool use]" and bookkeeping
+    // records follow it; stopped mid model call, only the parent's TaskStop records it.
+    const s = session();
+    const projects = join(HOME, "projects", "x");
+    const transcriptPath = join(projects, `${s}.jsonl`);
+    const base = (id: string): string => join(projects, s, "subagents", `agent-${id}`);
+    mkdirSync(join(projects, s, "subagents"), { recursive: true });
+    writeFileSync(transcriptPath, "");
+    const at = (toolUseId: string) => ({ ...pre(s, toolUseId), transcriptPath });
+    for (const [t, id] of [["t1", "intool"], ["t2", "midcall"], ["t3", "busy"]]) {
+        expect(admitLaunch(at(t), 3)).toBe("");
+        recordStart({ ...life(s, id), transcriptPath });
+        writeFileSync(`${base(id)}.jsonl`, "{\"type\":\"assistant\"}\n");
+    }
+    expect(admitLaunch(at("t4"), 3)).toContain("limit is 3");
+    writeFileSync(`${base("intool")}.jsonl`, "{\"type\":\"assistant\"}\n{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"[Request interrupted by user for tool use]\"}]}}\n{\"type\":\"api-request\"}\n{\"type\":\"api-request-blob\"}\n");
+    const stop = (id: string, when: number) => JSON.stringify({ type: "assistant", timestamp: new Date(when).toISOString(), message: { content: [{ type: "tool_use", name: "TaskStop", input: { task_id: id } }] } });
+    // A TaskStop of "busy" from before its marker (an earlier run, since resumed) frees nothing.
+    writeFileSync(transcriptPath, `${stop("busy", Date.now() - 3_600_000)}\n${stop("midcall", Date.now() + 1000)}\n`);
+    expect(admitLaunch(at("t5"), 3)).toBe("");
+    expect(existsSync(join(dir(s), "run-intool"))).toBe(false);
+    expect(existsSync(join(dir(s), "run-midcall"))).toBe(false);
+    expect(existsSync(join(dir(s), "run-busy"))).toBe(true);
+});
+
 test("a finished record older than the marker does not free a resumed subagent", () => {
     const s = session();
     const projects = join(HOME, "projects", "u");

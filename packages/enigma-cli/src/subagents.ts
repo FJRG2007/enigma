@@ -126,19 +126,22 @@ function agentTranscript(payload: SubagentPayload, agentId: string): string {
     return join(dirname(parent), payload.sessionId, "subagents", `agent-${agentId}.jsonl`);
 }
 
-/** How much of a transcript's end is read to find its last entry; one entry is rarely larger. */
+/** How much of a transcript's end is read to find its last entries; one entry is rarely larger. */
 const TAIL_BYTES = 64 * 1024;
 
-/** The last line of a file, read from its end only (subagent transcripts reach tens of MB). */
-function lastLine(path: string): string {
+/** How much of the parent's transcript is read for a TaskStop; it is recent when it matters. */
+const PARENT_TAIL_BYTES = 1024 * 1024;
+
+/** The last `bytes` of a file, read from its end only (transcripts reach tens of MB). */
+function tailText(path: string, bytes: number): string {
     let fd: number | undefined;
     try {
         fd = openSync(path, "r");
         const size = fstatSync(fd).size;
-        const length = Math.min(size, TAIL_BYTES);
+        const length = Math.min(size, bytes);
         const buffer = Buffer.alloc(length);
         readSync(fd, buffer, 0, length, size - length);
-        return buffer.toString("utf8").trimEnd().split("\n").pop() ?? "";
+        return buffer.toString("utf8");
     } catch {
         return "";
     } finally {
@@ -147,23 +150,58 @@ function lastLine(path: string): string {
 }
 
 /**
- * Whether Claude Code itself recorded the subagent as ended since its marker was written. Two
- * records, both observed on 2.1.319 for subagents that got no SubagentStop: `finished: true` in
- * `agent-<id>.meta.json` (cut at maxTurns), and a last transcript entry of "[Request interrupted by
- * user]" (TaskStop). Either is only trusted when written after the marker, so a resumed subagent
- * whose meta still says finished is not freed. Neither is documented: a missing record falls back
- * to the idle expiry, it never frees a slot on its own.
+ * The last conversation entry of a transcript: the last `user` or `assistant` record. Claude Code
+ * appends bookkeeping after it (`api-request`, `api-request-blob`), which says nothing about whether
+ * the subagent ended.
  */
-function ended(transcript: string, mtime: number): boolean {
+function lastEntry(path: string): string {
+    const lines = tailText(path, TAIL_BYTES).trimEnd().split("\n");
+    for (let i = lines.length - 1; i >= 0; i--) {
+        const line = lines[i]!;
+        if (line.includes("\"type\":\"user\"") || line.includes("\"type\":\"assistant\"")) {
+            try {
+                const type = (JSON.parse(line) as { type?: unknown; }).type;
+                if (type === "user" || type === "assistant") return line;
+            } catch { /* the cut first line of the tail */ }
+        }
+    }
+    return "";
+}
+
+/** Whether the parent session ran TaskStop on this subagent after `since` (ms). */
+function stoppedByParent(parentTranscript: string, agentId: string, since: number): boolean {
+    for (const line of tailText(parentTranscript, PARENT_TAIL_BYTES).split("\n")) {
+        if (!line.includes("\"TaskStop\"") || !line.includes(agentId)) continue;
+        let entry: { type?: unknown; timestamp?: unknown; message?: { content?: unknown; }; };
+        try { entry = JSON.parse(line); } catch { continue; }
+        if (entry.type !== "assistant" || typeof entry.timestamp !== "string" || Date.parse(entry.timestamp) < since) continue;
+        const blocks = Array.isArray(entry.message?.content) ? entry.message.content as { type?: unknown; name?: unknown; input?: { task_id?: unknown; }; }[] : [];
+        if (blocks.some((b) => b?.type === "tool_use" && b.name === "TaskStop" && b.input?.task_id === agentId)) return true;
+    }
+    return false;
+}
+
+/**
+ * Whether Claude Code itself recorded the subagent as ended since its marker was written. Three
+ * records, observed for subagents that got no SubagentStop: `finished: true` in
+ * `agent-<id>.meta.json` (cut at maxTurns), a last conversation entry that starts "[Request
+ * interrupted by user" (stopped; "... for tool use]" when it was stopped inside a tool call), and
+ * a TaskStop of its id in the parent's transcript (stopped mid model call, which leaves no record
+ * in the subagent's own transcript at all - measured on 2.1.339). Each is only trusted when written
+ * after the marker, so a resumed subagent is not freed by its earlier end. None is documented: a
+ * missing record falls back to the idle expiry, it never frees a slot on its own.
+ */
+function ended(transcript: string, mtime: number, parentTranscript: string, agentId: string): boolean {
     const meta = transcript.replace(/\.jsonl$/, ".meta.json");
     try {
         if (statSync(meta).mtimeMs >= mtime && (JSON.parse(readFileSync(meta, "utf8")) as { finished?: unknown; }).finished === true) return true;
     } catch { /* no meta, or unreadable: not evidence either way */ }
+    if (stoppedByParent(parentTranscript, agentId, mtime)) return true;
     try {
         if (statSync(transcript).mtimeMs < mtime) return false;
     } catch { return false; }
-    const line = lastLine(transcript);
-    return line.includes("\"type\":\"user\"") && line.includes("[Request interrupted by user]");
+    const line = lastEntry(transcript);
+    return line.includes("\"type\":\"user\"") && line.includes("[Request interrupted by user");
 }
 
 /**
@@ -171,9 +209,10 @@ function ended(transcript: string, mtime: number): boolean {
  * IDLE_TTL_MS without a start or a transcript write.
  */
 function idle(payload: SubagentPayload, name: string, mtime: number, now: number): boolean {
-    const transcript = agentTranscript(payload, name.slice("run-".length));
+    const agentId = name.slice("run-".length);
+    const transcript = agentTranscript(payload, agentId);
     if (!transcript) return false;
-    if (ended(transcript, mtime)) return true;
+    if (ended(transcript, mtime, payload.transcriptPath ?? "", agentId)) return true;
     let written: number;
     try { written = statSync(transcript).mtimeMs; } catch { return false; }
     return now - Math.max(mtime, written) > IDLE_TTL_MS;
