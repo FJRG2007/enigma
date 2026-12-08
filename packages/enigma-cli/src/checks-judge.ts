@@ -38,6 +38,13 @@ const MAX_DIFF_BYTES = 24 * 1024;
 /** Untracked files larger than this are generated or vendored, not something an agent wrote by hand. */
 const MAX_UNTRACKED_BYTES = 200 * 1024;
 
+/**
+ * Untracked paths under these directory names are installed or generated trees (a virtualenv by
+ * any name keeps its packages under site-packages), not code the agent wrote. Measured 2026-12-02:
+ * one repository's untracked `.venv_test/Lib/site-packages` made 1,552 judge calls in a day.
+ */
+const GENERATED_DIR = /(^|\/)(node_modules|site-packages|dist-packages|__pycache__|vendor|third_party|third-party|dist|build|coverage|\.next|\.venv[^/]*|venv[^/]*)(\/|$)/;
+
 /** Judge calls in flight at once. */
 const CONCURRENCY = 4;
 
@@ -70,6 +77,7 @@ function changedFiles(root: string): { file: string; diff: string; added: string
     }
     const untracked = git(root, ["-c", "core.quotepath=off", "ls-files", "--others", "--exclude-standard", "-z"]) ?? "";
     for (const file of untracked.split("\0").filter(Boolean)) {
+        if (GENERATED_DIR.test(file)) continue;
         try {
             const path = join(root, file);
             if (statSync(path).size > MAX_UNTRACKED_BYTES) continue;

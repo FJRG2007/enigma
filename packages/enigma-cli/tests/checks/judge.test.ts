@@ -63,6 +63,19 @@ test("a file no check applies to is never sent", async () => {
     expect(calls).toBe(before);
 });
 
+test("an untracked installed tree (a virtualenv, node_modules) is never sent", async () => {
+    const before = calls;
+    for (const dir of [".venv_test/Lib/site-packages/pkg", "node_modules/pkg", "env/lib/python3.12/site-packages/pkg"]) {
+        mkdirSync(join(REPO, dir), { recursive: true });
+        writeFileSync(join(REPO, dir, "Widget.tsx"), "export const W = ({ s }: { s: string; }) => <pre>{s.script}</pre>;\n");
+    }
+    await judge.runChecks(REPO, { settleMs: 0 });
+    expect(calls).toBe(before);
+    rmSync(join(REPO, ".venv_test"), { recursive: true, force: true });
+    rmSync(join(REPO, "node_modules"), { recursive: true, force: true });
+    rmSync(join(REPO, "env"), { recursive: true, force: true });
+});
+
 test("an unusable reply is stored as a short-lived failure: the turn end neither waits nor blocks", async () => {
     writeFileSync(join(REPO, "src", "Other.tsx"), "export const O = () => <textarea value={config} />;\n");
     reply = "not json";

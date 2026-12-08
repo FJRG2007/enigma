@@ -83,3 +83,4 @@ notice says when proposals are waiting (once a day). Runs daily in the backgroun
   https://thoughtbot.com/blog/enforcing-your-ruby-style-guide-on-ai-generated-code
 - Browser verification (not adopted per turn): https://www.freecodecamp.org/news/how-to-make-your-coding-agent-check-its-work-in-the-browser/ ,
   https://thoughtbot.com/blog/building-programmable-qa-with-ai
+- UNTRACKED INSTALLED TREES (2026-12-08). Untracked files are judged as new files, and `--exclude-standard` only drops what the repo ignores. A repository with an un-ignored `.venv_test/Lib/site-packages` made 1,552 judge calls in one day, every one on third-party code. Untracked paths under node_modules, site-packages, dist-packages, __pycache__, vendor, third_party, dist, build, coverage, .next, .venv* or venv* are skipped (`GENERATED_DIR` in checks-judge.ts); tracked changes there are still judged.
