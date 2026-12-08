@@ -10,6 +10,7 @@ Every entry keeps the measurement the diagnosis rests on, so a later change can 
 | [`enigma update` downgrades to a lagging npm](update-downgrades-to-lagging-npm.md) | An update run right after a release installed an older version from npm and redeployed old skills and memory | Fixed |
 | [The Windows installer hangs while setting up the agents](installer-hangs-setting-up-agents.md) | `irm .../install.ps1 \| iex` sat on "setting up your agents..." forever, or finished hours later | Fixed (cause from code; not reproduced on the reporting devices) |
 | [Stopped subagents keep holding their slots](subagent-slots-held-after-stop.md) | Under `subagent-limit`, a session that had stopped its subagents was refused new ones as if they still ran | Fixed |
+| [The 120k subagent window made subagents compact every few calls](subagent-compaction-storm.md) | Hundreds of subagent compactions a day on a large project; the weekly limit went in an afternoon | Fixed (default back to auto) |
 
 ## Writing one of these
 

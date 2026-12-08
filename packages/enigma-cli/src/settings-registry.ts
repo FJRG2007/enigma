@@ -559,10 +559,10 @@ const RAW_CATEGORIES: Category[] = [
             {
                 key: "subagent-compact-window",
                 label: "Subagent compact window",
-                hint: "context size, in tokens, at which a Claude Code general-purpose subagent compacts, apart from the main conversation; each of its calls re-reads that context; auto = the session's window; enigma default: 120k",
+                hint: "context size, in tokens, at which a Claude Code general-purpose subagent compacts, apart from the main conversation; each of its calls re-reads that context; auto = the session's window; enigma default: auto (each subagent already starts near 56k, so a small window compacts it every few calls)",
                 kind: "value",
                 globalOnly: true,
-                valueHint: "tokens, 100k-1000k, or auto (default 120k)",
+                valueHint: "tokens, 100k-1000k, or auto (default auto)",
                 read: () => conf.readConfig().config.subagentCompactWindow > 0,
                 write: (value) => setSubagentCompactWindow(value ? conf.CONFIG_DEFAULTS.subagentCompactWindow : 0),
                 readValue: () => (conf.readConfig().config.subagentCompactWindow > 0 ? String(conf.readConfig().config.subagentCompactWindow) : "auto"),
