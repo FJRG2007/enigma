@@ -4152,8 +4152,8 @@ var SCREEN_PLACEHOLDER_DECL = /^\s*(?:export\s+)?(?:default\s+)?(?:function\s+|c
 var PLACEHOLDER_ELEMENT = /<\s*\w*(?:Skeleton|Shimmer|Placeholder)\b|animate-pulse/;
 var STATIC_COPY = /\{\s*(?:t|i18n\._|intl\.formatMessage|formatMessage)\s*\(|<\s*Trans\b|\b(?:title|heading|label|description)\s*=\s*(?:"[^"]+"|'[^']+'|\{\s*(?:t|i18n\._)\s*\()/;
 var COPY_COMPONENT = /<\s*[A-Z]\w*(?:Header|Heading|Title|Toolbar|Tabs|Breadcrumbs?)\b[^<>]*\/>/;
-var LITERAL_TEXT = />\s*\p{Lu}[\p{L}\p{N} ,.'&:%/()!?-]{2,60}\s*</u;
-var LITERAL_TEXT_LINE = /^\s*\p{Lu}[\p{L}\p{N} ,.'&:%/()!?-]{2,60}\s*$/u;
+var LITERAL_TEXT = new RegExp(">\\s*\\p{Lu}[\\p{L}\\p{N} ,.'&:%/()!?-]{2,60}\\s*<", "u");
+var LITERAL_TEXT_LINE = new RegExp("^\\s*\\p{Lu}[\\p{L}\\p{N} ,.'&:%/()!?-]{2,60}\\s*$", "u");
 var ALLOW_STATIC_SKELETON = /enigma:allow-static-skeleton/;
 function staticCopySkeletoned(content, file) {
   if (!PLACEHOLDER_ELEMENT.test(content)) return [];
