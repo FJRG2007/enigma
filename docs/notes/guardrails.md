@@ -85,7 +85,7 @@
 ## fe-native-title-tooltip (2026-12-10)
 
 - Report: in a desktop product every `title` drew the browser's grey box. The rule blocks a `title` (diff stage) on a lowercase element (`title=`, `:title=`, `v-bind:title=`, `[title]=`) only while NOTHING in the project mounts a tooltip layer: `createTooltips(`, `<Tooltips`, or the `enigma:tooltip-layer` marker for a layer of the project's own. The fix is one mount, after which the rule is silent project-wide - it never asks to remove a title, since frontend-policy requires one on every icon button.
-- The project check is `git grep --untracked` from the nearest project root (honors ignores, so a mount inside `node_modules` or `dist` does not count), with a bounded 4000-file walk when the root is not a repository. Cached per root for the process.
+- The project check is `git grep --untracked` over the WHOLE work tree, not the nearest package (honors ignores, so a mount inside `node_modules` or `dist` does not count) - a monorepo's shared `packages/ui` is mounted by the app beside it, not by itself. Outside a repository it walks instead, from the nearest ancestor declaring `pnpm-workspace.yaml` or a `package.json` `workspaces` field (else `root` itself), bounded to 4000 files. Cached per root for the process.
 - Not a finding: a component prop (`<Card title>`, `<Dialog.Title title>`), `iframe`/`link`/`style`/`meta` titles, an empty `title=""` (the native way to silence an ancestor's), text outside a tag, `data-enigma-tooltip`. Escape: `enigma:allow-native-title`.
 - Measured over this repo's 44 UI files before the layer was mounted: 82 hits, every one a real native tooltip (icon buttons, social links, truncated cells); 0 after mounting it in the dashboard and `Base.astro`.
 
