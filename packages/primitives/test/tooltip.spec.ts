@@ -94,6 +94,28 @@ test.describe("Tooltip layer", () => {
         await expect(page.locator(open)).toHaveCount(0);
     });
 
+    test("a text field focused by a click keeps its title and opens nothing", async ({ page }) => {
+        await load(page);
+        await page.click("label[for=code]");
+        await expect(page.locator("#code")).toBeFocused();
+        await page.waitForTimeout(450);
+        await expect(page.locator(open)).toHaveCount(0);
+        await expect(page.locator("#code")).toHaveAttribute("title", "Four digits");
+    });
+
+    test("styles: false from a later holder keeps the default sheet out", async ({ page }) => {
+        await load(page);
+        await page.evaluate(() => {
+            const win = window as unknown as FixtureWindow & { __createTooltips(options?: object): unknown; };
+            win.__layer.destroy();
+            win.__createTooltips();
+            win.__createTooltips({ styles: false });
+        });
+        await page.hover("#save");
+        await expect(page.locator(open)).toHaveText("Save the draft");
+        await expect(page.locator("style[data-enigma-tooltip-styles]")).toHaveCount(0);
+    });
+
     test("Escape and a press dismiss it, and it stays dismissed while the pointer is on the trigger", async ({ page }) => {
         await load(page);
         await page.hover("#save");

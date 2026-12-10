@@ -4084,14 +4084,28 @@ function projectMountsTooltips(root) {
   if (cached !== void 0) return cached;
   let found = false;
   try {
-    const out = execFileSync("git", ["grep", "-l", "--untracked", "-E", "createTooltips[[:space:]]*\\(|<Tooltips\\b|enigma:tooltip-layer", "--", "."], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5e3 });
+    const out = execFileSync("git", ["grep", "-l", "--untracked", "-E", "createTooltips[[:space:]]*\\(|<Tooltips\\b|enigma:tooltip-layer", "--", ":/"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5e3 });
     found = out.trim().length > 0;
   } catch (error) {
     const status = error.status;
-    if (status !== 1) found = walkForTooltipLayer(root);
+    if (status !== 1) found = walkForTooltipLayer(workspaceRoot(root));
   }
   tooltipLayerCache.set(root, found);
   return found;
+}
+function workspaceRoot(root) {
+  let dir = root;
+  for (let i = 0; i < 40; i++) {
+    if (existsSync2(join3(dir, "pnpm-workspace.yaml"))) return dir;
+    try {
+      if (JSON.parse(readFileSync3(join3(dir, "package.json"), "utf8")).workspaces) return dir;
+    } catch {
+    }
+    const parent = dirname2(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return root;
 }
 function walkForTooltipLayer(root) {
   const pending = [root];

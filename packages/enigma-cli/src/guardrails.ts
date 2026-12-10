@@ -4022,21 +4022,38 @@ const tooltipLayerCache = new Map<string, boolean>();
 const LAYER_SCAN_EXT = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|html)$/;
 const LAYER_SCAN_SKIP = new Set(["node_modules", "dist", "build", "out", "coverage", "vendor", ".next", ".astro", ".svelte-kit", ".nuxt", ".output"]);
 
-/** Whether anything under `root` mounts the tooltip layer. `git grep` first (fast, honours ignores), then a bounded walk. */
+/**
+ * Whether anything in the repository or workspace holding `root` mounts the tooltip layer. A shared
+ * package (`packages/ui`) is mounted by the app beside it, so the whole tree is searched, not the
+ * nearest package. `git grep` over the work tree first (fast, honours ignores), then a bounded walk.
+ */
 function projectMountsTooltips(root: string): boolean {
     const cached = tooltipLayerCache.get(root);
     if (cached !== undefined) return cached;
     let found = false;
     try {
-        const out = execFileSync("git", ["grep", "-l", "--untracked", "-E", "createTooltips[[:space:]]*\\(|<Tooltips\\b|enigma:tooltip-layer", "--", "."], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 });
+        const out = execFileSync("git", ["grep", "-l", "--untracked", "-E", "createTooltips[[:space:]]*\\(|<Tooltips\\b|enigma:tooltip-layer", "--", ":/"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 });
         found = out.trim().length > 0;
     } catch (error) {
         // git grep exits 1 for "no match"; anything else (not a repository, no git) walks instead.
         const status = (error as { status?: number; }).status;
-        if (status !== 1) found = walkForTooltipLayer(root);
+        if (status !== 1) found = walkForTooltipLayer(workspaceRoot(root));
     }
     tooltipLayerCache.set(root, found);
     return found;
+}
+
+/** The workspace `root` belongs to: the nearest ancestor declaring workspaces, else `root` itself. */
+function workspaceRoot(root: string): string {
+    let dir = root;
+    for (let i = 0; i < 40; i++) {
+        if (existsSync(join(dir, "pnpm-workspace.yaml"))) return dir;
+        try { if (JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).workspaces) return dir; } catch { /* none */ }
+        const parent = dirname(dir);
+        if (parent === dir) break;
+        dir = parent;
+    }
+    return root;
 }
 
 function walkForTooltipLayer(root: string): boolean {

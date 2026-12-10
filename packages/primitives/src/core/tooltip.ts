@@ -89,7 +89,6 @@ let stop: (() => void) | null = null;
 export function createTooltips(options: TooltipsOptions = {}): TooltipsInstance {
     if (typeof document === "undefined") return { destroy() { } };
     for (const [key, value] of Object.entries(options)) if (value !== undefined) (config as Record<string, unknown>)[key] = value;
-    if (config.styles) injectStyles();
     holders++;
     // A second copy of the package (a vendored recipe beside the dependency) would start a
     // second layer, and two layers fighting over one title show two tooltips.
@@ -156,6 +155,7 @@ function start(): () => void {
     let openTimer = 0;
     let hideTimer = 0;
     let watch = 0;
+    let pointerFocus = false;
     // Let go of while the pointer still rested on them; their titles come back on pointerleave.
     const parked = new Set<Element>();
 
@@ -231,6 +231,7 @@ function start(): () => void {
 
     function show(): void {
         if (!trigger || !trigger.isConnected) return;
+        if (config.styles) injectStyles();
         stash(trigger);
         const text = tooltipText(trigger);
         if (!text) return;
@@ -317,6 +318,7 @@ function start(): () => void {
     };
 
     const onPointerDown = (event: PointerEvent): void => {
+        pointerFocus = true;
         if (!trigger || bubble?.contains(event.target as Node)) return;
         hide();
         suppressed = true;
@@ -327,7 +329,7 @@ function start(): () => void {
         const element = sourceOf(target);
         if (!element || element !== target) return;
         let keyboard = false;
-        try { keyboard = element.matches(":focus-visible"); } catch { /* an engine without the selector: treat as a click */ }
+        try { keyboard = !pointerFocus && element.matches(":focus-visible"); } catch { /* an engine without the selector: treat as a click */ }
         if (keyboard) enter(element, "focus");
     };
 
@@ -336,6 +338,7 @@ function start(): () => void {
     };
 
     const onKeyDown = (event: KeyboardEvent): void => {
+        pointerFocus = false;
         if (event.key !== "Escape" || !shown) return;
         hide();
         suppressed = true;

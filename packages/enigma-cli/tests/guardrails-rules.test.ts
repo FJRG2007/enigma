@@ -1398,6 +1398,10 @@ test("fe-native-title-tooltip flags a title only where nothing in the project mo
     expect(hits(project({ "src/main.tsx": "root.render(<><Tooltips /><App /></>);" }))).toEqual([]);
     expect(hits(project({ "src/layouts/Base.astro": `<script>import { createTooltips } from "@enigmax/primitives"; createTooltips();</script>` }))).toEqual([]);
     expect(hits(project({ "src/tooltips.ts": "// enigma:tooltip-layer - tippy delegate over every [title]" }))).toEqual([]);
+    // A shared package in a workspace is covered by the app beside it that mounts the layer.
+    const workspace = project({ "apps/web/src/main.tsx": "root.render(<><Tooltips /><App /></>);", "packages/ui/package.json": "{}" });
+    writeFileSync(join(workspace, "package.json"), JSON.stringify({ name: "mono", workspaces: ["apps/*", "packages/*"] }));
+    expect(hits(workspace, toolbar, "packages/ui/Row.tsx")).toEqual([]);
     // A mount inside a dependency or a build does not count: it is not this project mounting it.
     expect(hits(project({ "node_modules/lib/index.js": "createTooltips();", "dist/app.js": "createTooltips();" })).length).toBe(1);
 
