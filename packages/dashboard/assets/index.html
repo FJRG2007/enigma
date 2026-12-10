@@ -28,6 +28,10 @@
             /* Hover borders, scrollbars and the text that sits on a filled accent or good pill. */
             --border-strong: #323a48; --hover: rgba(255,255,255,0.04); --scrollbar: #2b3340;
             --on-accent: #1a1206; --on-good: #06210f;
+            /* The tooltip layer (createTooltips below) in this palette. */
+            --enigma-tooltip-bg: var(--surface2); --enigma-tooltip-border: var(--border-strong);
+            --enigma-tooltip-text: var(--text); --enigma-tooltip-radius: var(--radius-sm);
+            --enigma-tooltip-shadow: var(--shadow-2);
         }
         * { box-sizing: border-box; }
         /* An icon never gives up its size to the text beside it. Every svg here is an icon, and
@@ -2609,6 +2613,9 @@ export {
          history - all of which it used to hand-roll. -->
     <script src="/lib/enigma-primitives.js"></script>
     <script>
+        // Every title on the page - static and rendered later - drawn as a styled tooltip
+        // instead of the browser's grey box.
+        EnigmaPrimitives.createTooltips();
         const POLL_MS = 5000;
         const DAY = 86400000;
         const $ = (id) => document.getElementById(id);

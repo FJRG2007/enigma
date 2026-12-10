@@ -82,6 +82,13 @@
 - Decoration stays raw: `alt=""`, `.svg`, a logo/icon/flag/favicon/sprite source. The component's own file and any file defining `Image`/`Img`/`Picture` are exempt; `enigma:allow-raw-img` covers emails and pixels. CASE-SENSITIVE `<img`, so `<Image>` never matches.
 - Measured over this repo's 496 UI files: 6 hits before the decoration and runtime-deps refinements (3 were the primitives library itself, 3 decorative logos), 1 after - the dashboard screenshot on the home page, a true positive.
 
+## fe-native-title-tooltip (2026-12-10)
+
+- Report: in a desktop product every `title` drew the browser's grey box. The rule blocks a `title` (diff stage) on a lowercase element (`title=`, `:title=`, `v-bind:title=`, `[title]=`) only while NOTHING in the project mounts a tooltip layer: `createTooltips(`, `<Tooltips`, or the `enigma:tooltip-layer` marker for a layer of the project's own. The fix is one mount, after which the rule is silent project-wide - it never asks to remove a title, since frontend-policy requires one on every icon button.
+- The project check is `git grep --untracked` from the nearest project root (honors ignores, so a mount inside `node_modules` or `dist` does not count), with a bounded 4000-file walk when the root is not a repository. Cached per root for the process.
+- Not a finding: a component prop (`<Card title>`, `<Dialog.Title title>`), `iframe`/`link`/`style`/`meta` titles, an empty `title=""` (the native way to silence an ancestor's), text outside a tag, `data-enigma-tooltip`. Escape: `enigma:allow-native-title`.
+- Measured over this repo's 44 UI files before the layer was mounted: 82 hits, every one a real native tooltip (icon buttons, social links, truncated cells); 0 after mounting it in the dashboard and `Base.astro`.
+
 ## sec-private-term
 
 Blocks an added line carrying one of the user's private terms (real names, handles, server names). The list and matcher are the commit guard's (`readPrivateTerms` / `privateTermMatcher` / `privateTermLines` in private-terms.ts, a builtins-only leaf both bundles inline, so both stages agree); see secret-protection.md for the matching rules. Without a list it reports nothing. The rule pairs with the testing-policy line "tests use anonymous data" and the security-policy bullet on real people's data: the skills say why and how to replace a capture, the rule stops the known values. The finding also tells the fixing agent to keep its own commit message, PR title and PR body neutral - naming the value or saying a private value was removed republishes it; see secret-protection.md for the redaction and attribution-guard refusal that back that up.

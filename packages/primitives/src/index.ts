@@ -221,3 +221,7 @@ export {
     type VirtualLoadRequest,
     type VirtualSnapshot
 } from "@/core/virtual-list";
+// The tooltip layer: one delegated listener that draws every `title` on the page as a styled
+// tooltip. No framework, so a vanilla or Astro page starts it with one call.
+export { createTooltips, tooltipText, TOOLTIP_STASH, type TooltipsOptions, type TooltipsInstance } from "@/core/tooltip";
+export { TOOLTIP_STYLES } from "@/core/tooltip-styles";

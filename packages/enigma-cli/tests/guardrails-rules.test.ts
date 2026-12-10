@@ -1368,6 +1368,52 @@ test("fe-raw-img-over-component flags a content <img> only where the project alr
     expect(hits(lib, `<img\n  src={hero.url}\n  alt="The team"\n/>\n<span>logo</span>`).map((h) => h.line)).toEqual([1]);
 });
 
+// --- fe-native-title-tooltip -------------------------------------------------------
+
+test("fe-native-title-tooltip flags a title only where nothing in the project mounts the tooltip layer", async () => {
+    const { mkdirSync, writeFileSync } = await import("node:fs");
+    const { nativeTitleTooltip } = await import("../src/guardrails");
+    const project = (files: Record<string, string> = {}): string => {
+        const root = mkdtempSync(join(tmpdir(), "enigma-title-"));
+        writeFileSync(join(root, "package.json"), JSON.stringify({ name: "app" }));
+        for (const [file, body] of Object.entries(files)) {
+            mkdirSync(join(root, file, ".."), { recursive: true });
+            writeFileSync(join(root, file), body);
+        }
+        return root;
+    };
+    const toolbar = `export function Row() {\n  return (\n    <button aria-label="Delete" title="Delete" onClick={() => remove(id)}>\n      <TrashIcon />\n    </button>\n  );\n}`;
+    const hits = (root: string, code = toolbar, file = "src/Row.tsx") => nativeTitleTooltip(code, join(root, file));
+
+    const bare = project();
+    expect(hits(bare).map((h) => h.line)).toEqual([3]);
+    expect(hits(bare)[0]?.detail).toContain("<button title>");
+    // Every framework's spelling of the attribute.
+    expect(hits(bare, `<span class="truncate" :title="user.email">{{ user.email }}</span>`, "src/Cell.vue")).toHaveLength(1);
+    expect(hits(bare, "<abbr title={full}>{short}</abbr>", "src/Cell.svelte")).toHaveLength(1);
+    expect(hits(bare, `<button [title]="label">x</button>`, "src/app.component.html")).toHaveLength(1);
+    expect(hits(bare, `<a\n  href={url}\n  title={url}\n>{name}</a>`).map((h) => h.line)).toEqual([3]);
+
+    // Mounted anywhere in the project - React, vanilla, or a layer of the project's own - and every title is fine.
+    expect(hits(project({ "src/main.tsx": "root.render(<><Tooltips /><App /></>);" }))).toEqual([]);
+    expect(hits(project({ "src/layouts/Base.astro": `<script>import { createTooltips } from "@enigmax/primitives"; createTooltips();</script>` }))).toEqual([]);
+    expect(hits(project({ "src/tooltips.ts": "// enigma:tooltip-layer - tippy delegate over every [title]" }))).toEqual([]);
+    // A mount inside a dependency or a build does not count: it is not this project mounting it.
+    expect(hits(project({ "node_modules/lib/index.js": "createTooltips();", "dist/app.js": "createTooltips();" })).length).toBe(1);
+
+    // Not a tooltip: a component prop, a frame's name, an empty title that silences an ancestor,
+    // a title outside any tag, the escape hatch, a comment, and the explicit attribute itself.
+    expect(hits(bare, `<Card title="Usage" />`)).toEqual([]);
+    expect(hits(bare, `<Dialog.Title title="x" />`)).toEqual([]);
+    expect(hits(bare, `<iframe title="Map of the office" src={src} />`)).toEqual([]);
+    expect(hits(bare, `<span title="">{label}</span>`)).toEqual([]);
+    expect(hits(bare, "<p>Set the title= field in the config.</p>")).toEqual([]);
+    expect(hits(bare, `<button title="Delete" /> {/* enigma:allow-native-title */}`)).toEqual([]);
+    expect(hits(bare, `// <button title="Delete" />`)).toEqual([]);
+    expect(hits(bare, `<button data-enigma-tooltip="Delete" />`)).toEqual([]);
+    expect(hits(bare, `const meta = { title: "Home" };\ndocument.title = "Home";`)).toEqual([]);
+});
+
 // --- fe-picker-without-server-search -----------------------------------------------
 
 matrix("fe-picker-without-server-search", true, [

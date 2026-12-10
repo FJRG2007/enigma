@@ -1063,6 +1063,110 @@
       ]
     },
     {
+      "name": "tooltip",
+      "title": "Tooltip",
+      "description": "Every title attribute in the app drawn as a styled tooltip instead of the browser's grey box, from one line at the root: no wrapper at each call site. Opens after a short delay on hover and at once on keyboard focus, sweeps across a toolbar without paying the delay twice, can be hovered and dismissed with Escape, never shows on touch, flips below when there is no room above, and works inside dialogs. A Tooltip component covers content that changes while it is open. It brings its own theme - an unstyled tooltip is transparent text over the page.",
+      "targets": [
+        "vanilla",
+        "astro",
+        "react"
+      ],
+      "entry": {
+        "vanilla": "@enigmax/primitives",
+        "astro": "@enigmax/primitives",
+        "react": "@enigmax/primitives/react/tooltip"
+      },
+      "exports": {
+        "vanilla": [
+          "createTooltips"
+        ],
+        "astro": [
+          "createTooltips"
+        ],
+        "react": [
+          "Tooltips",
+          "Tooltip"
+        ]
+      },
+      "files": [
+        {
+          "path": "src/core/floating.ts",
+          "dest": "tooltip/floating-core.ts",
+          "targets": [
+            "vanilla",
+            "astro",
+            "react"
+          ]
+        },
+        {
+          "path": "src/core/tooltip-styles.ts",
+          "dest": "tooltip/styles.ts",
+          "targets": [
+            "vanilla",
+            "astro",
+            "react"
+          ]
+        },
+        {
+          "path": "src/core/tooltip.ts",
+          "dest": "tooltip/tooltip.ts",
+          "targets": [
+            "vanilla",
+            "astro",
+            "react"
+          ],
+          "rewrite": {
+            "@/core/tooltip-styles": "./styles",
+            "@/core/floating": "./floating-core"
+          }
+        },
+        {
+          "path": "src/react/slot.tsx",
+          "dest": "tooltip/slot.tsx",
+          "targets": [
+            "react"
+          ]
+        },
+        {
+          "path": "src/react/tooltip.tsx",
+          "dest": "tooltip/index.tsx",
+          "main": true,
+          "targets": [
+            "react"
+          ],
+          "rewrite": {
+            "@/react/slot": "./slot",
+            "@/core/tooltip": "./tooltip",
+            "@/core/tooltip-styles": "./styles"
+          }
+        },
+        {
+          "path": "recipes/tooltip/styles.css",
+          "dest": "tooltip/styles.css",
+          "targets": [
+            "vanilla",
+            "astro",
+            "react"
+          ],
+          "style": "css"
+        }
+      ],
+      "styles": true,
+      "themeHooks": [
+        "[data-enigma-tooltip-content]",
+        "[data-enigma-tooltip-content][data-open]",
+        "[data-enigma-tooltip-content][data-side=top]",
+        "[data-enigma-tooltip-content][data-side=bottom]",
+        "[data-enigma-tooltip]",
+        "[data-enigma-tooltip-ignore]"
+      ],
+      "docs": "docs/notes/primitives.md#tooltip",
+      "source": "src/core/tooltip.ts",
+      "recipes": [
+        "css"
+      ]
+    },
+    {
       "name": "selection",
       "title": "Selection list",
       "description": "The file-manager selection model as a headless list: a plain click replaces, Ctrl toggles, Shift takes the range from the anchor, Ctrl+Shift adds that range, Ctrl+A takes everything and Escape drops it, with a rubber band over empty space and arrow keys that move a cursor and extend with Shift. Delete, F2, Enter, copy, cut and paste are reported as commands rather than performed. Every binding can be rebound, removed one at a time, or turned off altogether, and a binding of your own is matched and reported the same way. Ships no styles: state arrives as data attributes.",

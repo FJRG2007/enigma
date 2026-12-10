@@ -1,0 +1,104 @@
+---
+title: Tooltip
+description: Every title attribute drawn as a styled tooltip instead of the browser's grey box, from one line at the root.
+group: Forms
+order: 22.85
+space: components
+---
+import Command from "../../../components/Command.astro";
+import Installation from "../../../components/Installation.astro";
+
+The browser's own tooltip cannot be styled, appears after about a second, never shows on
+keyboard focus and looks different in every browser. Wrapping every button in a tooltip
+component fixes one call site at a time. This fixes them all at once: mount the layer once
+and every `title` in the app, including the ones written later, renders styled.
+
+This site runs it. Hover the copy button, or Tab to it:
+
+<Command command="npm install @enigmax/primitives" />
+
+## Usage
+
+```tsx
+import { Tooltips } from "@enigmax/primitives/react/tooltip";
+
+// Once, in the root layout or App.
+<Tooltips />
+
+// Anywhere below: an ordinary title.
+<button aria-label="Delete" title="Delete"><TrashIcon /></button>
+```
+
+Astro and plain pages start the same layer from a script in the base layout:
+
+```astro
+<script>
+    import { createTooltips } from "@enigmax/primitives";
+    createTooltips();
+</script>
+```
+
+Keep writing `title`. It is still the attribute a screen reader and a page without JavaScript
+understand; the layer only changes how it is drawn.
+
+## Content that changes
+
+`<Tooltip>` sets the text without a `title`, for a tooltip that answers a press:
+
+```tsx
+import { Tooltip } from "@enigmax/primitives/react/tooltip";
+
+<Tooltip content={copied ? "Copied" : "Copy link"}>
+    <button onClick={copy}><LinkIcon /></button>
+</Tooltip>
+```
+
+A press closes a tooltip, so it never covers the menu or dialog the press opened. When the
+press changes the content, the new text shows at once. Outside React, the same thing is the
+`data-enigma-tooltip` attribute.
+
+## Behavior
+
+| | |
+| --- | --- |
+| Hover | Opens after 500 ms. Moving to the next trigger within 300 ms opens it at once, so a toolbar can be swept |
+| Keyboard | Opens immediately on Tab focus. A click that focuses does not open it |
+| Dismiss | Escape, a press, leaving the trigger, or scrolling. It stays closed until the pointer leaves |
+| Hover onto it | The tooltip can be hovered without closing, so long text can be read |
+| Touch | Never opens |
+| Placement | Above and centered, below when there is no room, always inside the window |
+| Dialogs | Drawn in the top layer, so a dialog's overflow or transform cannot clip it |
+
+A trigger without its own title shows its nearest ancestor's, as the browser does, and an empty
+`title=""` shows nothing. `data-enigma-tooltip-ignore` on an element or region leaves its titles
+to the browser.
+
+## Installation
+
+<Installation item="tooltip" pkg="@enigmax/primitives" entry="@enigmax/primitives/react/tooltip">
+    <div slot="manual">
+
+The theme comes with it: the layer injects its stylesheet once and prepends it to `<head>`, so
+your own styles win on source order. `<Tooltips styles={false} />` turns it off, and
+`@enigmax/primitives/tooltip.css` is the same sheet. Every value is a custom property:
+
+```css
+:root {
+    --enigma-tooltip-bg: #1a1f2b;
+    --enigma-tooltip-border: #2f3744;
+    --enigma-tooltip-text: #eceef2;
+    --enigma-tooltip-radius: 6px;
+    --enigma-tooltip-max-width: 20rem;
+}
+```
+
+    </div>
+</Installation>
+
+| Option | |
+| --- | --- |
+| `delay` | Hover time before it opens, in ms. Default 500 |
+| `skipDelay` | After one closes, the next opens at once for this long. Default 300 |
+| `hideDelay` | Time to move the pointer onto the tooltip. Default 120 |
+| `gap` / `margin` | Distance from the trigger, and from the window's edge, in px |
+| `styles` | Inject the theme. Default `true` |

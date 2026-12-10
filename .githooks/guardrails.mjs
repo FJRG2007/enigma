@@ -1693,6 +1693,35 @@ var BUILTIN_RULES = [
     skill: "frontend-policy"
   },
   {
+    id: "fe-native-title-tooltip",
+    label: "Titles render through the tooltip layer",
+    files: ["*.tsx", "*.jsx", "*.vue", "*.svelte", "*.astro", "*.html"],
+    excludeFiles: [
+      "*.test.*",
+      "*.spec.*",
+      "**/tests/**",
+      "**/__tests__/**",
+      "**/fixtures/**",
+      "*.stories.*",
+      "**/dist/**",
+      "**/build/**",
+      "**/node_modules/**",
+      "**/vendor/**",
+      "**/emails/**",
+      "dist/**",
+      "build/**",
+      "node_modules/**",
+      "vendor/**",
+      "emails/**"
+    ],
+    scope: "file",
+    stage: "diff",
+    fileCheck: "fe-native-title-tooltip",
+    message: "A `title` in a project where every title is drawn as the browser's native tooltip: an unstyled grey box after about a second, different in every browser, never shown on keyboard focus, and the thing users report as the ugly rectangle. Keep the title - it is still the right attribute - and mount the tooltip layer ONCE so every title in the app renders as a styled tooltip: `<Tooltips />` from `@enigmax/primitives/react/tooltip` in the root layout or App, or `createTooltips()` from `@enigmax/primitives` in the base layout's script for Astro and plain pages (`enigma add tooltip`). After that this rule is silent for the whole project. A project with its own global tooltip layer marks it with `enigma:tooltip-layer`; a single title that must stay native takes `enigma:allow-native-title` on its line (frontend-policy).",
+    severity: "block",
+    skill: "frontend-policy"
+  },
+  {
     id: "fe-raw-img-over-component",
     label: "A project with an image component uses it",
     files: ["*.tsx", "*.jsx", "*.vue", "*.svelte", "*.astro"],
@@ -3230,6 +3259,7 @@ var FILE_CHECKS = {
   "fe-select-hand-rolled": (content) => handRolledSelect(content),
   "fe-native-select-over-primitive": (content) => nativeSelectOverPrimitive(content),
   "fe-raw-img-over-component": (content, file) => rawImgOverComponent(content, file),
+  "fe-native-title-tooltip": (content, file) => nativeTitleTooltip(content, file),
   "fe-toast-hand-rolled": (content) => handRolledToast(content),
   "fe-palette-hand-rolled": (content) => handRolledPalette(content),
   "sec-sql-built-from-values": (content, file) => sqlBuiltFromValues(content, file),
@@ -4039,6 +4069,89 @@ function rawImgOverComponent(content, file) {
     const element = imgElementAt(lines, i);
     if (DECORATIVE_IMG.test(element) || ALLOW_RAW_IMG.test(element)) continue;
     hits.push({ line: i + 1, detail: `this project already has ${component}` });
+  }
+  return hits;
+}
+var TITLE_ATTRIBUTE = /(?<=\s)(?:(?:v-bind)?:title|\[title\]|title)=(?!""|''|\{["']{2}\})/g;
+var NOT_TOOLTIP_TAGS = /* @__PURE__ */ new Set(["iframe", "frame", "link", "style", "meta", "html", "head", "body", "title"]);
+var TOOLTIP_LAYER = /\bcreateTooltips\s*\(|<Tooltips\b|enigma:tooltip-layer/;
+var ALLOW_NATIVE_TITLE = /enigma:allow-native-title/;
+var tooltipLayerCache = /* @__PURE__ */ new Map();
+var LAYER_SCAN_EXT = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|html)$/;
+var LAYER_SCAN_SKIP = /* @__PURE__ */ new Set(["node_modules", "dist", "build", "out", "coverage", "vendor", ".next", ".astro", ".svelte-kit", ".nuxt", ".output"]);
+function projectMountsTooltips(root) {
+  const cached = tooltipLayerCache.get(root);
+  if (cached !== void 0) return cached;
+  let found = false;
+  try {
+    const out = execFileSync("git", ["grep", "-l", "--untracked", "-E", "createTooltips[[:space:]]*\\(|<Tooltips\\b|enigma:tooltip-layer", "--", "."], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5e3 });
+    found = out.trim().length > 0;
+  } catch (error) {
+    const status = error.status;
+    if (status !== 1) found = walkForTooltipLayer(root);
+  }
+  tooltipLayerCache.set(root, found);
+  return found;
+}
+function walkForTooltipLayer(root) {
+  const pending = [root];
+  let budget = 4e3;
+  while (pending.length && budget > 0) {
+    const dir = pending.pop();
+    let names = [];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      if (name.startsWith(".") || LAYER_SCAN_SKIP.has(name)) continue;
+      const path = join3(dir, name);
+      let stats;
+      try {
+        stats = statSync(path);
+      } catch {
+        continue;
+      }
+      if (stats.isDirectory()) {
+        pending.push(path);
+        continue;
+      }
+      if (!LAYER_SCAN_EXT.test(name) || stats.size > 512 * 1024 || --budget < 0) continue;
+      try {
+        if (TOOLTIP_LAYER.test(readFileSync3(path, "utf8"))) return true;
+      } catch {
+      }
+    }
+  }
+  return false;
+}
+function tagAround(content, index) {
+  const start = content.lastIndexOf("<", index);
+  if (start === -1) return null;
+  const between = content.slice(start, index);
+  if (/(?<![=-])>/.test(between.replace(/\{[^{}]*\}/g, ""))) return null;
+  return /^<([a-zA-Z][\w.:-]*)/.exec(between)?.[1] ?? null;
+}
+function nativeTitleTooltip(content, file) {
+  if (!/title\]?=/.test(content) || TOOLTIP_LAYER.test(content)) return [];
+  const candidates = [];
+  for (const match of content.matchAll(TITLE_ATTRIBUTE)) {
+    const tag = tagAround(content, match.index);
+    if (!tag || !/^[a-z]/.test(tag) || tag.includes(".") || NOT_TOOLTIP_TAGS.has(tag)) continue;
+    candidates.push(match.index);
+  }
+  if (!candidates.length) return [];
+  const root = findProjectRoot(file);
+  if (root && projectMountsTooltips(root)) return [];
+  const lines = content.split("\n");
+  const hits = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const index of candidates) {
+    const line = content.slice(0, index).split("\n").length - 1;
+    if (seen.has(line) || COMMENT_LINE.test(lines[line]) || allowedAt(lines, line, ALLOW_NATIVE_TITLE)) continue;
+    seen.add(line);
+    hits.push({ line: line + 1, detail: `<${tagAround(content, index)} title> draws the browser's native tooltip; nothing in this project mounts the tooltip layer` });
   }
   return hits;
 }
@@ -5986,6 +6099,7 @@ export {
   missingWindowsHide,
   mutationWithoutOptimisticUpdate,
   nativeSelectOverPrimitive,
+  nativeTitleTooltip,
   navFlatList,
   newPasswordAffordanceOnSignIn,
   operatorHomePathLeak,

@@ -1300,6 +1300,57 @@ definition - `--enigma-menu-z: 10000` (now `var(--enigma-floating-z)`, the layer
 shares), in `:root` and not in the light-scheme block, or half
 the readers get an invalid z-index and no stacking at all.
 
+## tooltip
+
+Reported in a sibling desktop product: every `title` drew the browser's grey box instead of
+the product's tooltip. The class is "a native tooltip anywhere", and the usual fix - wrap each
+trigger in a tooltip component - is a change at every call site that the next call site
+forgets. So the primitive is a LAYER, not a wrapper: `createTooltips()` (or `<Tooltips />`) once
+at the root, and every title in the document, present and future, renders through it. The
+frontend policy keeps asking for `aria-label` + `title` on icon buttons; nothing at the call
+site changes.
+
+- **How the native box is kept away.** On `pointerover` the title moves to
+  `data-enigma-tooltip-title` and comes back on leave. The browser only draws a title the
+  element still has when its own timer fires, so it never gets to. jQuery UI's tooltip has done
+  the same for a decade. While the styled one is open the trigger gets `aria-describedby`, so the
+  description the title gave a screen reader is not lost in the meantime.
+- **The title is never handed back under a resting pointer.** Escape, a press and a scroll only
+  HIDE; the title stays stashed until the pointer leaves. Giving it back while the pointer rests
+  on the element would let the browser draw its box right there - the exact defect. The same
+  holds when keyboard focus moves the tooltip to another trigger while the mouse stays put: the
+  old trigger is PARKED (still stashed) and gets its title back on its own `pointerleave`.
+- **A framework re-render is expected, not a bug.** React writes `title` again whenever the prop
+  changes. A MutationObserver on the current trigger re-stashes it and updates an open tooltip,
+  and `unstash` never overwrites a title the page wrote meanwhile. Two browser tests cover it.
+- **A press closes it, but a press that changes `data-enigma-tooltip` reopens it.** Closing on
+  press keeps it off the menu the press opened; the reopen is what makes "Copy" -> "Copied"
+  readable. A changing TITLE does not reopen - that is a re-render, not an answer.
+- **Top layer, inside the dialog.** First version: a fixed element portaled with
+  `floatingContainer`. The browser test caught it clipped inside a transformed modal dialog -
+  the dialog's UA `overflow: auto` cuts anything fixed inside a containing block, and a tooltip
+  over a dialog's close button is the common case, not the edge. Now it is `popover="manual"`,
+  which draws it in the top layer, and it is still appended INSIDE the open dialog, because
+  everything outside a modal dialog is inert and an inert tooltip cannot be hovered. In the top
+  layer `fixed` means the viewport, so the frame probe is skipped. Without the Popover API it
+  falls back to the fixed element and `measureFrame`. `@starting-style` animates the entry from
+  `display: none`.
+- **Hoverable gap.** The tooltip sits 6px off the trigger; crossing that gap fires a pointerout
+  to nothing, so the close waits `hideDelay` and a pointerover onto the tooltip calls it off.
+  The first version lacked the call-off and the browser test caught it.
+- Keyboard focus opens at once, but only `:focus-visible` - a click that focuses must not.
+  Never on touch. A removed trigger is checked every 250ms while open, since removal fires no
+  pointerout. Reference-counted, so `<Tooltips />` and any `<Tooltip>` share one layer, and a
+  `data-enigma-tooltips` mark on `<html>` stops a second copy of the package starting another.
+- `floatingContainer` and `measureFrame` moved to `core/floating.ts` for this (the layer has no
+  framework); `react/floating.ts` re-exports them.
+- Not covered: an SVG `<title>` CHILD also draws a native tooltip, and the only way to stop it
+  is removing the element that names the icon. Icons here are `aria-hidden` with the name on the
+  button, so it does not arise.
+
+Enforcement: the guardrail `fe-native-title-tooltip` (`guardrails.md`). Mounted in the
+dashboard (`EnigmaPrimitives.createTooltips()`) and in the website's `Base.astro`.
+
 ## selection
 
 The file-manager selection model, headless. `core/selection.ts` is the set arithmetic,

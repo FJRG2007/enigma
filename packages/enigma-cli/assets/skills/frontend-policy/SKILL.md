@@ -32,6 +32,7 @@ description: Frontend architecture - reusable components, abstraction thresholds
   - `virtual-list` - a list over data that grows without limit: renders only the rows in view, loads pages by cursor as the user nears an end, drops far pages from memory and refetches them on the way back without the scroll jumping, and restores the position on return.
   - `palette` - the Ctrl/Cmd+K panel: one flat keyboard sequence across groups, a highlight that wraps and that a shorter list pulls back, `aria-activedescendant` so the caret never leaves the field, recents guarded against a storage that throws.
   - `toast` - notifications whose timer pauses on hover, on focus and on a hidden tab, with promise toasts and actions.
+  - `tooltip` - every `title` drawn as a styled tooltip from one mount at the root, instead of the browser's native box: delay with sweep, keyboard focus, Escape, hoverable, top layer so dialogs never clip it, and `<Tooltip content>` for text that changes on press ("Copied").
   - `context-menu` - the right-click menu with the desktop's behaviour: submenus on a beat, a panel that flips at the window edge, Escape, arrows, Shift+F10, shortcuts printed for the reader's platform.
   - `selection` - Explorer's selection model: anchor and cursor, Shift, Ctrl, Ctrl+Shift, a rubber band, arrow keys, and delete/rename/open reported as commands.
   - `image` - every content image in the project goes through it: one component, lightbox on press, wheel zoom around the cursor. A raw `<img>` per page is the duplication this replaces.
@@ -132,6 +133,7 @@ Text in the chrome is the same problem as an extra border: it costs width, it re
 
 - `aria-label` naming the action AND what it acts on ("Remove account Work", not "Remove"). This is what a screen reader announces, and what makes a list of identical buttons distinguishable.
 - `title` with the short action ("Remove") so pointer users get the hover tooltip.
+- That `title` is drawn by the project's tooltip, never the browser's native grey box: mount the tooltip layer ONCE at the root (`<Tooltips />` from `@enigmax/primitives/react/tooltip`, or `createTooltips()` in the base layout of an Astro or plain page; `enigma add tooltip`) and every title in the app renders styled, opens on keyboard focus and stays inside dialogs - nothing changes at the call site. A project with its own global tooltip component routes titles through it instead and marks that mount `enigma:tooltip-layer`. The guardrail `fe-native-title-tooltip` blocks a new title while nothing in the project mounts a layer.
 - `aria-hidden="true"` on the inline SVG, so the icon is not announced twice. An `<img>` icon carries the same text as its `alt` instead.
 - Keep the touch target at ~44px with padding even though the glyph is 15-16px, and keep the press state (Perceived Performance): an icon button gives less visible feedback than a labelled one, so it needs the `:active` shade more, not less.
 

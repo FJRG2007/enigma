@@ -4,8 +4,10 @@
  * One function for every popup here - the select's list, the colour picker, the context menu
  * - because they are the same question with different anchors. The select and the picker
  * hang from a trigger's box; the context menu hangs from the pointer, which is the same box
- * with no size. Pure arithmetic on rectangles, so it has no DOM and no framework: the React
- * half that measures and applies it is `react/floating.ts`.
+ * with no size. `placeFloating` is pure arithmetic on rectangles; `floatingContainer` and
+ * `measureFrame` are the two DOM questions every renderer asks before applying it (where to
+ * portal, what `left: 0` means there), kept here so a renderer with no framework - the
+ * tooltip layer - asks them the same way. The React half is `react/floating.ts`.
  */
 
 /** A box in viewport coordinates, the shape `getBoundingClientRect()` returns. */
@@ -68,4 +70,47 @@ export function placeFloating(anchor: FloatingRect, size: { width: number; heigh
     left = Math.max(boundary.left + margin, Math.min(left, maxLeft));
 
     return { left: Math.round(left), top: Math.round(top), side: chosen, maxHeight };
+}
+
+/** Where a panel that hangs from `anchor` is portaled to. Null during a server render. */
+export function floatingContainer(anchor: Element | null): HTMLElement | null {
+    if (typeof document === "undefined") return null;
+    const host = anchor?.closest<HTMLElement>("dialog[open], [popover], [role=dialog], [role=alertdialog], [aria-modal=true]");
+    return host ?? document.body;
+}
+
+/**
+ * The frame a fixed panel lives in: what `left: 0; top: 0` resolves to, and the box it has
+ * to stay inside.
+ *
+ * Measured with a probe rather than assumed, because `fixed` resolves against the viewport
+ * only until an ancestor has a `transform`, a `filter` or `contain` - and then it resolves
+ * against that ancestor, so viewport coordinates written as-is land offset by wherever the
+ * ancestor happens to be.
+ */
+export function measureFrame(panel: HTMLElement): { x: number; y: number; boundary: FloatingRect; } {
+    const root = document.documentElement;
+    const viewport: FloatingRect = { left: 0, top: 0, right: root.clientWidth || window.innerWidth, bottom: root.clientHeight || window.innerHeight };
+    const host = panel.parentElement;
+    if (!host || host === document.body) return { x: 0, y: 0, boundary: viewport };
+
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none";
+    host.appendChild(probe);
+    const origin = probe.getBoundingClientRect();
+    probe.remove();
+
+    const box = host.getBoundingClientRect();
+    // The host IS the containing block when the probe sits on its padding box. Then its own
+    // overflow clips the panel, and the room the panel has is the part of the host on screen.
+    const isBlock = Math.abs(origin.left - (box.left + host.clientLeft)) < 1 && Math.abs(origin.top - (box.top + host.clientTop)) < 1;
+    const style = getComputedStyle(host);
+    const clips = style.overflowX !== "visible" || style.overflowY !== "visible";
+    const boundary = isBlock && clips
+        ? {
+            left: Math.max(viewport.left, box.left), top: Math.max(viewport.top, box.top),
+            right: Math.min(viewport.right, box.right), bottom: Math.min(viewport.bottom, box.bottom)
+        }
+        : viewport;
+    return { x: origin.left, y: origin.top, boundary };
 }

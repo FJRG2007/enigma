@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tooltip fixture</title>
+<style>
+    /* Layout only. The look under test is the one the layer injects. */
+    body { margin: 0; padding: 160px 40px 40px; font: 14px system-ui, sans-serif; }
+    .row { display: flex; gap: 8px; margin-bottom: 24px; }
+    button { padding: 6px 10px; }
+    #edge { position: fixed; top: 0; left: 0; }
+    #right-edge { position: fixed; top: 80px; right: 0; }
+    #dialog { transform: translateX(10px); }
+</style>
+</head>
+<body>
+<button id="edge" title="At the top edge">Edge</button>
+<button id="right-edge" title="A tooltip near the right edge of the window, long enough to need shifting">Right</button>
+<div class="row">
+    <button id="save" title="Save the draft" aria-describedby="hint">Save</button>
+    <button id="copy" title="Copy">Copy</button> <!-- enigma:allow-text-actions - a fixture: the title is what is under test -->
+    <button id="disabled" title="Nothing to save" disabled>Disabled</button>
+    <span id="hint">Saved drafts stay for 30 days.</span>
+</div>
+<div class="row">
+    <button id="explicit" data-enigma-tooltip="Explicit text">Explicit</button>
+    <button id="empty" title="">Empty title</button>
+    <div id="parent" title="Parent title"><span id="child">Child without its own title</span></div>
+    <div data-enigma-tooltip-ignore><button id="ignored" title="Left to the browser">Ignored</button></div>
+    <button id="doomed" title="Removed while open">Doomed</button>
+</div>
+<button id="open-dialog">Open dialog</button>
+<dialog id="dialog"><button id="in-dialog" title="Inside the dialog">In dialog</button></dialog>
+<script type="module">
+import { createTooltips } from "../../dist/index.js";
+
+window.__layer = createTooltips({ delay: 300 });
+window.__createTooltips = createTooltips;
+document.getElementById("open-dialog").addEventListener("click", () => document.getElementById("dialog").showModal());
+window.__ready = true;
+</script>
+</body>
+</html>

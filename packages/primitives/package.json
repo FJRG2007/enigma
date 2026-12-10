@@ -85,6 +85,10 @@
       "types": "./dist/react/virtual-list.d.ts",
       "import": "./dist/react/virtual-list.js"
     },
+    "./react/tooltip": {
+      "types": "./dist/react/tooltip.d.ts",
+      "import": "./dist/react/tooltip.js"
+    },
     "./registry.json": "./registry.json",
     "./search": {
       "types": "./dist/search/index.d.ts",
@@ -108,13 +112,14 @@
     "./logo-marquee.css": "./recipes/logo-marquee/styles.css",
     "./palette.css": "./recipes/palette/styles.css",
     "./select.css": "./recipes/select/styles.css",
-    "./context-menu.css": "./recipes/context-menu/styles.css"
+    "./context-menu.css": "./recipes/context-menu/styles.css",
+    "./tooltip.css": "./recipes/tooltip/styles.css"
   },
   "scripts": {
     "build": "tsup",
     "typecheck": "tsc --noEmit",
     "test": "npm run test:fixtures && node --test test/*.test.mjs && playwright test",
-    "test:fixtures": "esbuild test/fixture/react.tsx --bundle --format=esm --jsx=automatic --outfile=test/fixture/build/react.js --tsconfig=tsconfig.json --alias:next/link=./test/fixture/next-link-stub.tsx --alias:react-router=./test/fixture/react-router-stub.tsx",
+    "test:fixtures": "esbuild test/fixture/react.tsx --bundle --format=esm --jsx=automatic --outfile=test/fixture/build/react.js --tsconfig=tsconfig.json --alias:next/link=./test/fixture/next-link-stub.tsx --alias:react-router=./test/fixture/react-router-stub.tsx && esbuild test/fixture/tooltip-react.tsx --bundle --format=esm --jsx=automatic --outfile=test/fixture/build/tooltip-react.js --tsconfig=tsconfig.json",
     "test:install": "playwright install chromium",
     "prepublishOnly": "npm run typecheck && npm run build"
   },
@@ -192,6 +197,7 @@
     "selection",
     "shortcuts",
     "toast",
+    "tooltip",
     "unstyled",
     "vanilla",
     "lightbox",

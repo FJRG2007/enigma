@@ -1,6 +1,10 @@
 "use client";
 
-import { placeFloating, type FloatingRect, type FloatingSide } from "@/core/floating";
+// The portal target and the frame probe live in the core, because the tooltip layer needs them
+// with no framework around it; re-exported so every existing import from here keeps working.
+import { placeFloating, measureFrame, floatingContainer, type FloatingSide } from "@/core/floating";
+
+export { measureFrame, floatingContainer };
 import { useCallback, useEffect, useLayoutEffect, useState, type DependencyList, type KeyboardEvent, type RefObject } from "react";
 
 /**
@@ -22,49 +26,6 @@ import { useCallback, useEffect, useLayoutEffect, useState, type DependencyList,
  * one) can clip it, and then the dialog's box is the boundary the panel flips and shrinks
  * inside, rather than a line it is cut at.
  */
-
-/** Where a panel that hangs from `anchor` is portaled to. Null during a server render. */
-export function floatingContainer(anchor: Element | null): HTMLElement | null {
-    if (typeof document === "undefined") return null;
-    const host = anchor?.closest<HTMLElement>("dialog[open], [popover], [role=dialog], [role=alertdialog], [aria-modal=true]");
-    return host ?? document.body;
-}
-
-/**
- * The frame a fixed panel lives in: what `left: 0; top: 0` resolves to, and the box it has
- * to stay inside.
- *
- * Measured with a probe rather than assumed, because `fixed` resolves against the viewport
- * only until an ancestor has a `transform`, a `filter` or `contain` - and then it resolves
- * against that ancestor, so viewport coordinates written as-is land offset by wherever the
- * ancestor happens to be.
- */
-export function measureFrame(panel: HTMLElement): { x: number; y: number; boundary: FloatingRect; } {
-    const root = document.documentElement;
-    const viewport: FloatingRect = { left: 0, top: 0, right: root.clientWidth || window.innerWidth, bottom: root.clientHeight || window.innerHeight };
-    const host = panel.parentElement;
-    if (!host || host === document.body) return { x: 0, y: 0, boundary: viewport };
-
-    const probe = document.createElement("div");
-    probe.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none";
-    host.appendChild(probe);
-    const origin = probe.getBoundingClientRect();
-    probe.remove();
-
-    const box = host.getBoundingClientRect();
-    // The host IS the containing block when the probe sits on its padding box. Then its own
-    // overflow clips the panel, and the room the panel has is the part of the host on screen.
-    const isBlock = Math.abs(origin.left - (box.left + host.clientLeft)) < 1 && Math.abs(origin.top - (box.top + host.clientTop)) < 1;
-    const style = getComputedStyle(host);
-    const clips = style.overflowX !== "visible" || style.overflowY !== "visible";
-    const boundary = isBlock && clips
-        ? {
-            left: Math.max(viewport.left, box.left), top: Math.max(viewport.top, box.top),
-            right: Math.min(viewport.right, box.right), bottom: Math.min(viewport.bottom, box.bottom)
-        }
-        : viewport;
-    return { x: origin.left, y: origin.top, boundary };
-}
 
 export interface UseFloatingOptions {
     /** Whether the panel is up. Listeners exist only while it is. */

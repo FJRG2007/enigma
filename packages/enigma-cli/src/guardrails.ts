@@ -1286,6 +1286,22 @@ export const BUILTIN_RULES: GuardrailRule[] = [
         skill: "frontend-policy",
     },
     {
+        id: "fe-native-title-tooltip",
+        label: "Titles render through the tooltip layer",
+        files: ["*.tsx", "*.jsx", "*.vue", "*.svelte", "*.astro", "*.html"],
+        excludeFiles: [
+            "*.test.*", "*.spec.*", "**/tests/**", "**/__tests__/**", "**/fixtures/**", "*.stories.*",
+            "**/dist/**", "**/build/**", "**/node_modules/**", "**/vendor/**", "**/emails/**",
+            "dist/**", "build/**", "node_modules/**", "vendor/**", "emails/**",
+        ],
+        scope: "file",
+        stage: "diff",
+        fileCheck: "fe-native-title-tooltip",
+        message: "A `title` in a project where every title is drawn as the browser's native tooltip: an unstyled grey box after about a second, different in every browser, never shown on keyboard focus, and the thing users report as the ugly rectangle. Keep the title - it is still the right attribute - and mount the tooltip layer ONCE so every title in the app renders as a styled tooltip: `<Tooltips />` from `@enigmax/primitives/react/tooltip` in the root layout or App, or `createTooltips()` from `@enigmax/primitives` in the base layout's script for Astro and plain pages (`enigma add tooltip`). After that this rule is silent for the whole project. A project with its own global tooltip layer marks it with `enigma:tooltip-layer`; a single title that must stay native takes `enigma:allow-native-title` on its line (frontend-policy).",
+        severity: "block",
+        skill: "frontend-policy",
+    },
+    {
         id: "fe-raw-img-over-component",
         label: "A project with an image component uses it",
         files: ["*.tsx", "*.jsx", "*.vue", "*.svelte", "*.astro"],
@@ -2540,6 +2556,7 @@ export const FILE_CHECKS: Record<string, (content: string, file: string) => { li
     "fe-select-hand-rolled": (content) => handRolledSelect(content),
     "fe-native-select-over-primitive": (content) => nativeSelectOverPrimitive(content),
     "fe-raw-img-over-component": (content, file) => rawImgOverComponent(content, file),
+    "fe-native-title-tooltip": (content, file) => nativeTitleTooltip(content, file),
     "fe-toast-hand-rolled": (content) => handRolledToast(content),
     "fe-palette-hand-rolled": (content) => handRolledPalette(content),
     "sec-sql-built-from-values": (content, file) => sqlBuiltFromValues(content, file),
@@ -3979,6 +3996,99 @@ export function rawImgOverComponent(content: string, file: string): LineHit[] {
         const element = imgElementAt(lines, i);
         if (DECORATIVE_IMG.test(element) || ALLOW_RAW_IMG.test(element)) continue;
         hits.push({ line: i + 1, detail: `this project already has ${component}` });
+    }
+    return hits;
+}
+
+/**
+ * A `title` attribute in a project that draws every title as the browser's native tooltip.
+ *
+ * The native box cannot be styled, themed, positioned or delayed, shows nothing on keyboard focus,
+ * and is the "ugly rectangle" users keep reporting. The fix is NOT to stop writing `title` - the
+ * frontend policy asks for it on every icon action - but to mount the tooltip layer once
+ * (`createTooltips()` / `<Tooltips />` from @enigmax/primitives), after which every title renders
+ * styled. So the rule is decided by the PROJECT: once anything in it mounts the layer, or carries
+ * the `enigma:tooltip-layer` marker for a layer of its own, no title anywhere is a finding.
+ *
+ * Only an attribute on a lowercase element counts: `<Card title="...">` is a component prop, and
+ * `<iframe title>` names a frame rather than drawing a tooltip. An empty title (`title=""`, the
+ * native way to silence an ancestor's) is not a tooltip either.
+ */
+const TITLE_ATTRIBUTE = /(?<=\s)(?:(?:v-bind)?:title|\[title\]|title)=(?!""|''|\{["']{2}\})/g;
+const NOT_TOOLTIP_TAGS = new Set(["iframe", "frame", "link", "style", "meta", "html", "head", "body", "title"]);
+const TOOLTIP_LAYER = /\bcreateTooltips\s*\(|<Tooltips\b|enigma:tooltip-layer/;
+const ALLOW_NATIVE_TITLE = /enigma:allow-native-title/;
+const tooltipLayerCache = new Map<string, boolean>();
+const LAYER_SCAN_EXT = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|html)$/;
+const LAYER_SCAN_SKIP = new Set(["node_modules", "dist", "build", "out", "coverage", "vendor", ".next", ".astro", ".svelte-kit", ".nuxt", ".output"]);
+
+/** Whether anything under `root` mounts the tooltip layer. `git grep` first (fast, honours ignores), then a bounded walk. */
+function projectMountsTooltips(root: string): boolean {
+    const cached = tooltipLayerCache.get(root);
+    if (cached !== undefined) return cached;
+    let found = false;
+    try {
+        const out = execFileSync("git", ["grep", "-l", "--untracked", "-E", "createTooltips[[:space:]]*\\(|<Tooltips\\b|enigma:tooltip-layer", "--", "."], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 });
+        found = out.trim().length > 0;
+    } catch (error) {
+        // git grep exits 1 for "no match"; anything else (not a repository, no git) walks instead.
+        const status = (error as { status?: number; }).status;
+        if (status !== 1) found = walkForTooltipLayer(root);
+    }
+    tooltipLayerCache.set(root, found);
+    return found;
+}
+
+function walkForTooltipLayer(root: string): boolean {
+    const pending = [root];
+    let budget = 4000;
+    while (pending.length && budget > 0) {
+        const dir = pending.pop()!;
+        let names: string[] = [];
+        try { names = readdirSync(dir); } catch { continue; }
+        for (const name of names) {
+            if (name.startsWith(".") || LAYER_SCAN_SKIP.has(name)) continue;
+            const path = join(dir, name);
+            let stats;
+            try { stats = statSync(path); } catch { continue; }
+            if (stats.isDirectory()) { pending.push(path); continue; }
+            if (!LAYER_SCAN_EXT.test(name) || stats.size > 512 * 1024 || --budget < 0) continue;
+            try { if (TOOLTIP_LAYER.test(readFileSync(path, "utf8"))) return true; } catch { /* unreadable: not it */ }
+        }
+    }
+    return false;
+}
+
+/** The element a `title=` at `index` belongs to, or null when it is not inside an opening tag. */
+function tagAround(content: string, index: number): string | null {
+    const start = content.lastIndexOf("<", index);
+    if (start === -1) return null;
+    const between = content.slice(start, index);
+    // A `>` that is not part of an arrow (`=>`) or a comparison inside braces closed the tag.
+    if (/(?<![=-])>/.test(between.replace(/\{[^{}]*\}/g, ""))) return null;
+    return /^<([a-zA-Z][\w.:-]*)/.exec(between)?.[1] ?? null;
+}
+
+export function nativeTitleTooltip(content: string, file: string): LineHit[] {
+    if (!/title\]?=/.test(content) || TOOLTIP_LAYER.test(content)) return [];
+    const candidates: number[] = [];
+    for (const match of content.matchAll(TITLE_ATTRIBUTE)) {
+        const tag = tagAround(content, match.index!);
+        // Lowercase first letter and no dot: an HTML or custom element, not a component.
+        if (!tag || !/^[a-z]/.test(tag) || tag.includes(".") || NOT_TOOLTIP_TAGS.has(tag)) continue;
+        candidates.push(match.index!);
+    }
+    if (!candidates.length) return [];
+    const root = findProjectRoot(file);
+    if (root && projectMountsTooltips(root)) return [];
+    const lines = content.split("\n");
+    const hits: LineHit[] = [];
+    const seen = new Set<number>();
+    for (const index of candidates) {
+        const line = content.slice(0, index).split("\n").length - 1;
+        if (seen.has(line) || COMMENT_LINE.test(lines[line]!) || allowedAt(lines, line, ALLOW_NATIVE_TITLE)) continue;
+        seen.add(line);
+        hits.push({ line: line + 1, detail: `<${tagAround(content, index)} title> draws the browser's native tooltip; nothing in this project mounts the tooltip layer` });
     }
     return hits;
 }
