@@ -222,6 +222,44 @@ test.describe("Tooltip layer", () => {
         await expect(page.locator(open)).toHaveText("Delete");
     });
 
+    test("a repeat means the whole text, and any cut counts", async ({ page }) => {
+        await load(page);
+        // A title that is only part of a word or phrase on screen still says something new.
+        await page.hover("#part");
+        await expect(page.locator(open)).toHaveText("Saved");
+        await rest(page);
+        await page.waitForTimeout(350);
+        // The same text held by a child element is a repeat.
+        await page.hover("#nested");
+        await page.waitForTimeout(450);
+        await expect(page.locator(open)).toHaveCount(0);
+        await rest(page);
+        await page.waitForTimeout(350);
+
+        await page.evaluate(() => {
+            const sliver = document.getElementById("sliver")!;
+            const range = document.createRange();
+            range.selectNodeContents(sliver);
+            sliver.style.width = `${range.getBoundingClientRect().width - 0.4}px`;
+            const deep = document.getElementById("deep")!;
+            for (let index = 0; index < 250; index++) deep.append(document.createElement("i"));
+            const cut = document.createElement("span");
+            cut.textContent = "Deep value";
+            cut.style.cssText = "display: inline-block; width: 30px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;";
+            deep.append(cut);
+        });
+        const sliver = await page.locator("#sliver").evaluate((element) => [element.scrollWidth, element.clientWidth]);
+        expect(sliver[0]).toBe(sliver[1]);
+        // Cut by less than a pixel: the rounded sizes match, the ellipsis is still drawn.
+        await page.hover("#sliver");
+        await expect(page.locator(open)).toHaveText("Sliver");
+        await rest(page);
+        await page.waitForTimeout(350);
+        // The cut value sits past the first two hundred descendants.
+        await page.hover("#deep", { position: { x: 5, y: 5 } });
+        await expect(page.locator(open)).toHaveText("Deep value");
+    });
+
     test("an ignored region is left to the browser", async ({ page }) => {
         await load(page);
         await page.hover("#ignored");

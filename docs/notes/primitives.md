@@ -1340,10 +1340,14 @@ site changes.
   The first version lacked the call-off and the browser test caught it.
 - **Only when it adds something (2026-12-11).** Agents put a `title` on everything, so the
   layer turned every labelled button into a tooltip repeating its own label. `show()` now skips
-  a tooltip whose text the trigger already shows in full: the trigger's `innerText` contains it
-  (whitespace and case ignored) and nothing is cut. "Cut" is measured, not guessed: the trigger,
-  or for an inline trigger the first block it sits in (that is where `text-overflow` applies),
-  plus up to 200 descendants, with `scrollWidth > clientWidth` or `scrollHeight > clientHeight`.
+  a tooltip whose text the trigger already shows in full: the `innerText` of the trigger or of
+  one of its first 200 descendants equals it (whitespace and case ignored; a title that is only
+  part of the text, "Saved" on "Not saved", is new information) and nothing is cut. "Cut" is
+  measured, not guessed: the trigger, or for an inline trigger the first block it sits in (that
+  is where `text-overflow` applies), plus up to 200 descendants walked lazily, with
+  `scrollWidth > clientWidth` or `scrollHeight > clientHeight`; when the rounded widths are
+  equal, a Range over the contents is compared with the fractional content box, because an
+  overflow under a pixel still draws an ellipsis.
   That covers ellipsis, line clamp and an `sr-only` span (1px box) - so a truncated value keeps
   its tooltip and an icon button named by hidden text keeps it too. The title is still stashed
   while skipped, so the browser does not draw the repeat instead. An overflow the measurement

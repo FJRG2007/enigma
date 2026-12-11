@@ -140,9 +140,34 @@ function plain(text: string): string {
 function clipped(element: HTMLElement): boolean {
     let box: Element | null = element;
     while (box instanceof HTMLElement && box.clientWidth === 0 && box.parentElement) box = box.parentElement;
-    const boxes = [box, ...Array.from(element.querySelectorAll("*")).slice(0, 200)];
-    return boxes.some((each) => each instanceof HTMLElement && each.clientWidth > 0
-        && (each.scrollWidth > each.clientWidth || each.scrollHeight > each.clientHeight));
+    if (box instanceof HTMLElement && overflows(box)) return true;
+    return some(descendants(element), overflows);
+}
+
+/** Overflow by a fraction of a pixel still draws an ellipsis while the rounded sizes match. */
+function overflows(each: HTMLElement): boolean {
+    if (each.clientWidth === 0) return false;
+    if (each.scrollWidth > each.clientWidth || each.scrollHeight > each.clientHeight) return true;
+    if (each.scrollWidth < each.clientWidth || !each.firstChild) return false;
+    const range = document.createRange();
+    range.selectNodeContents(each);
+    const style = getComputedStyle(each);
+    const inner = each.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+        - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth);
+    return range.getBoundingClientRect().width > inner + 0.01;
+}
+
+/** The first elements inside a trigger, walked lazily so a large body costs no more than the cap. */
+function* descendants(element: HTMLElement, cap = 200): Generator<HTMLElement> {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT);
+    for (let node = walker.nextNode(), seen = 0; node && seen < cap; node = walker.nextNode(), seen++) {
+        if (node instanceof HTMLElement) yield node;
+    }
+}
+
+function some(items: Iterable<HTMLElement>, test: (each: HTMLElement) => boolean): boolean {
+    for (const each of items) if (test(each)) return true;
+    return false;
 }
 
 /**
@@ -154,10 +179,11 @@ function clipped(element: HTMLElement): boolean {
  */
 function redundantTooltip(element: Element, text: string): boolean {
     if (!(element instanceof HTMLElement)) return false;
-    const visible = plain(element.innerText ?? "");
     const wanted = plain(text);
-    if (!visible || !wanted || !visible.includes(wanted)) return false;
-    return !clipped(element);
+    if (!wanted) return false;
+    const repeats = (each: HTMLElement) => plain(each.innerText ?? "") === wanted;
+    const shown = repeats(element) || some(descendants(element), repeats);
+    return shown && !clipped(element);
 }
 
 /** Takes the title off so the browser has nothing to show, keeping it to put back. */
