@@ -20,6 +20,9 @@ interface FixtureWindow extends Window {
 async function load(page: Page, path = "/test/fixture/tooltip.html"): Promise<void> {
     await page.goto(path);
     await page.waitForFunction(() => (window as unknown as FixtureWindow).__ready === true);
+    // Headless Chromium starts the pointer at (0, 0), on top of the fixture's top-left trigger:
+    // left there, a real tooltip opens under any test that waits.
+    await rest(page);
 }
 
 async function rest(page: Page): Promise<void> {
