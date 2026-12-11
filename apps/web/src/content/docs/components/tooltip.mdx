@@ -68,6 +68,7 @@ press changes the content, the new text shows at once. Outside React, the same t
 | Touch | Never opens |
 | Placement | Above and centered, below when there is no room, always inside the window |
 | Dialogs | Drawn in the top layer, so a dialog's overflow or transform cannot clip it |
+| Repeats | Skipped while the trigger already shows the same text in full; shown once that text is truncated |
 
 A trigger without its own title shows its nearest ancestor's, as the browser does, and an empty
 `title=""` shows nothing. `data-enigma-tooltip-ignore` on an element or region leaves its titles

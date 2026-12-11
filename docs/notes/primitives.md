@@ -1338,6 +1338,16 @@ site changes.
 - **Hoverable gap.** The tooltip sits 6px off the trigger; crossing that gap fires a pointerout
   to nothing, so the close waits `hideDelay` and a pointerover onto the tooltip calls it off.
   The first version lacked the call-off and the browser test caught it.
+- **Only when it adds something (2026-12-11).** Agents put a `title` on everything, so the
+  layer turned every labelled button into a tooltip repeating its own label. `show()` now skips
+  a tooltip whose text the trigger already shows in full: the trigger's `innerText` contains it
+  (whitespace and case ignored) and nothing is cut. "Cut" is measured, not guessed: the trigger,
+  or for an inline trigger the first block it sits in (that is where `text-overflow` applies),
+  plus up to 200 descendants, with `scrollWidth > clientWidth` or `scrollHeight > clientHeight`.
+  That covers ellipsis, line clamp and an `sr-only` span (1px box) - so a truncated value keeps
+  its tooltip and an icon button named by hidden text keeps it too. The title is still stashed
+  while skipped, so the browser does not draw the repeat instead. An overflow the measurement
+  cannot tell from a cut errs toward showing. Rule for authors: frontend-policy, Icon Actions.
 - Keyboard focus opens at once, but only `:focus-visible` - a click that focuses must not.
   Never on touch. A removed trigger is checked every 250ms while open, since removal fires no
   pointerout. Reference-counted, so `<Tooltips />` and any `<Tooltip>` share one layer, and a

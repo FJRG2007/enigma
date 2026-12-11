@@ -76,6 +76,7 @@ Not a separate audit for later - part of whether the thing works.
 
 - Traverse each flow with the keyboard only: everything reachable, in a sensible order, with a visible focus ring. A dialog takes focus, traps it, closes on Escape, and returns focus to what opened it.
 - Every control has an accessible name. Icon-only buttons are the usual failure: they need a label naming the action AND its object, not just a glyph.
+- A tooltip that repeats text the trigger already shows in full ("Save" over a Save button) is a Minor: drop the `title`, or keep it only on a value that can be truncated.
 - Hover and Tab to every icon button and truncated value: the tooltip that appears is the product's (a styled `[role=tooltip]` that also opens on keyboard focus), never the browser's native grey box. While hovered the trigger must no longer carry a `title` attribute - a browser can only draw a title the element still has. A native box means the tooltip layer is not mounted (frontend-policy, Icon Actions); one missing on focus is a keyboard finding.
 - Check contrast on text, on placeholder and helper text, and on the focus ring itself. Check that state is never carried by colour alone.
 - Semantics: real buttons and links rather than clickable divs, headings in order, landmarks, images with meaningful alt or explicitly marked decorative, form fields tied to their labels and errors.

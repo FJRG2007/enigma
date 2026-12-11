@@ -195,6 +195,33 @@ test.describe("Tooltip layer", () => {
         await expect(page.locator(open)).toHaveCount(0);
     });
 
+    test("opens only when it says something the screen does not", async ({ page }) => {
+        await load(page);
+        // A title the trigger already shows in full opens nothing - and the browser's box is
+        // kept away all the same, because the title is still stashed while the pointer rests.
+        for (const id of ["#plain", "#fits"]) {
+            await page.hover(id);
+            await page.waitForTimeout(450);
+            await expect(page.locator(open)).toHaveCount(0);
+            await expect(page.locator(id)).not.toHaveAttribute("title", /.*/);
+            await rest(page);
+            await page.waitForTimeout(350);
+        }
+        await expect(page.locator("#plain")).toHaveAttribute("title", "Plain");
+
+        // The same text, cut by its own box, by the block an inline trigger sits in, or kept
+        // for screen readers only: the tooltip is the only place it can be read.
+        await page.hover("#cut");
+        await expect(page.locator(open)).toHaveText("A name far too long for the narrow cell it sits in");
+        await rest(page);
+        // Inside the visible part: the span runs on under the block that cuts it.
+        await page.hover("#cut-inline", { position: { x: 20, y: 5 } });
+        await expect(page.locator(open)).toHaveText("Another value too long to fit");
+        await rest(page);
+        await page.hover("#sr");
+        await expect(page.locator(open)).toHaveText("Delete");
+    });
+
     test("an ignored region is left to the browser", async ({ page }) => {
         await load(page);
         await page.hover("#ignored");

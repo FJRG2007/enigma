@@ -34,6 +34,10 @@ import { placeFloating, measureFrame, floatingContainer } from "@/core/floating"
  * - A press closes it, and it stays closed until the pointer leaves - a tooltip reappearing
  *   over the menu or dialog the press just opened is the bug that otherwise follows.
  * - Never on touch: there is no hover to end it, and the native one never shows there either.
+ * - Only when it says something the screen does not: a title the trigger already shows in full
+ *   ("Save" on a Save button, a name cell titled with a name that fits) opens nothing. The same
+ *   title opens as soon as the text is cut - ellipsis, line clamp, `sr-only` - so a truncated
+ *   value keeps its full text one hover away.
  * - A trigger that disappears (the row it was on was deleted) takes its tooltip with it.
  * - Placed above the trigger, centered, flipped below when there is no room above, kept inside
  *   the window.
@@ -123,6 +127,39 @@ export function tooltipText(element: Element): string {
     return (element.getAttribute("title") ?? element.getAttribute(TOOLTIP_STASH) ?? "").trim();
 }
 
+/** Whitespace and case do not make two texts different to a reader. */
+function plain(text: string): string {
+    return text.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+/**
+ * Whether the trigger, or what it is laid out in, cuts its own content: an ellipsis, a line
+ * clamp, an `sr-only` span, a fixed box the text spills out of. An inline trigger is measured
+ * by the block it sits in, because that block is where `text-overflow` cuts it.
+ */
+function clipped(element: HTMLElement): boolean {
+    let box: Element | null = element;
+    while (box instanceof HTMLElement && box.clientWidth === 0 && box.parentElement) box = box.parentElement;
+    const boxes = [box, ...Array.from(element.querySelectorAll("*")).slice(0, 200)];
+    return boxes.some((each) => each instanceof HTMLElement && each.clientWidth > 0
+        && (each.scrollWidth > each.clientWidth || each.scrollHeight > each.clientHeight));
+}
+
+/**
+ * True when the tooltip would only repeat what the trigger already shows in full: a "Save"
+ * button titled "Save", a name cell titled with the name it fits. A tooltip earns its place
+ * by carrying what the screen does not - the name of an icon-only control, the rest of a
+ * truncated value, the reason a control is blocked - so a repeat is skipped, and the same
+ * text comes back the moment it no longer fits.
+ */
+function redundantTooltip(element: Element, text: string): boolean {
+    if (!(element instanceof HTMLElement)) return false;
+    const visible = plain(element.innerText ?? "");
+    const wanted = plain(text);
+    if (!visible || !wanted || !visible.includes(wanted)) return false;
+    return !clipped(element);
+}
+
 /** Takes the title off so the browser has nothing to show, keeping it to put back. */
 function stash(element: Element): void {
     const title = element.getAttribute("title");
@@ -173,7 +210,7 @@ function start(): () => void {
         }
         if (!shown || !bubble) return;
         const text = tooltipText(trigger);
-        if (!text) return hide();
+        if (!text || redundantTooltip(trigger, text)) return hide();
         if (bubble.textContent !== text) {
             bubble.textContent = text;
             place();
@@ -234,7 +271,8 @@ function start(): () => void {
         if (config.styles) injectStyles();
         stash(trigger);
         const text = tooltipText(trigger);
-        if (!text) return;
+        // The title stays stashed either way, so the browser does not draw the repeat instead.
+        if (!text || redundantTooltip(trigger, text)) return;
         const element = ensureBubble();
         element.textContent = text;
         const host = floatingContainer(trigger) ?? document.body;
