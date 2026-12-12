@@ -32,6 +32,7 @@ const { startDashboardServer, dashboardUrl, runningDaemon, removeHostsEntry, res
 const { liveDashboard, liveDashboardHealth, stopDashboard, publishDashboard } = await import("../src/dashboard");
 const { setEnigmaValue, readConfig } = await import("../src/config");
 const { recordStats } = await import("../src/compress/ccr");
+const lock = await import("../src/config-lock");
 
 /** A port nothing is listening on: bind an ephemeral one, note it, hand it back to the OS. */
 async function freePort(): Promise<number> {
@@ -188,6 +189,30 @@ test("settings expose the dashboard port; the port API validates and persists it
         expect((await fetch(`${base}/api/dashboard-port`, { method: "POST", headers: { "Content-Type": "application/json", "Origin": "http://evil.example" }, body: JSON.stringify({ value: 3000 }) })).status).toBe(403);
     } finally {
         server.close();
+    }
+});
+
+test("a PIN-locked setting refuses a write made through the live dashboard API", async () => {
+    rmSync(lock.lockFilePath(), { force: true });
+    lock.createPin("fixture-pin-1234");
+    lock.lockFields({ dashboardPort: 8137 });
+    lock.unlockWithPin("not-the-pin"); // drop the unlock: an agent's request handler never has it
+
+    const server = await startDashboardServer("test-version");
+    const base = `http://127.0.0.1:${server.port}`;
+    try {
+        const res = await fetch(`${base}/api/dashboard-port`, {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ value: 9999 }),
+        });
+        expect(res.status).toBe(409);
+        const body = await res.json() as { ok: boolean; error: string; };
+        expect(body.ok).toBe(false);
+        expect(body.error).toMatch(/locked with a PIN/);
+        // The refused write never reached disk: the pinned value still reads back.
+        expect(readConfig().config.dashboardPort).toBe(8137);
+    } finally {
+        server.close();
+        rmSync(lock.lockFilePath(), { force: true });
     }
 });
 

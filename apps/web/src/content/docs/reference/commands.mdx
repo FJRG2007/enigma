@@ -252,6 +252,10 @@ Add headless components and utilities to the project as a dependency, with its o
 No argument opens the settings menu; `config <key> <value>` sets one (`-l` for this project only, `-g` for every project). See <a href={docHref("reference/configuration")}>Configuration</a> for every key.
 </Cmd>
 
+<Cmd name="enigma config lock|unlock [key...]" ex={["enigma config lock subagent-limit", "enigma config lock", "enigma config unlock all"]}>
+Pin a setting to its current value behind a PIN, so an agent raising its own limit is refused. `lock` alone lists what is locked; `unlock <key>` releases one, `unlock all` removes every lock and the PIN.
+</Cmd>
+
 ## shim, doctor & statusline
 
 <Cmd name="enigma shim [on|off]" ex={["enigma shim on", "enigma shim"]}>
