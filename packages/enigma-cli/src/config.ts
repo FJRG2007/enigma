@@ -14,6 +14,7 @@
 import { join } from "node:path";
 import { isDir, readJson, enigmaHome } from "./util";
 import { decryptSecret, encryptSecret } from "./secret-box";
+import { checkConfigWrite, lockedValues } from "./config-lock";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 
 export const CONFIG_FILE = ".enigma.json";
@@ -562,12 +563,24 @@ function configPath(scope: "global" | "local"): string {
     return join(enigmaHome(), CONFIG_FILE);
 }
 
+/**
+ * The .enigma.json field behind an `enigma config` key, by the kebab-to-camel convention every
+ * key follows (`subagent-limit` -> `subagentLimit`), or null for a setting stored elsewhere.
+ */
+export function configFieldOf(key: string): EnigmaConfigKey | null {
+    const camel = key.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase()) as EnigmaConfigKey;
+    return camel in CONFIG_DEFAULTS ? camel : null;
+}
+
 /** The .enigma.json a scope reads and writes (global: the enigma home; local: the working directory). */
 export function configFilePath(scope: "global" | "local"): string {
     return configPath(scope);
 }
 
-/** Merge the given .enigma.json files in order (nearest last), over the defaults. */
+/**
+ * Merge the given .enigma.json files in order (nearest last), over the defaults. Settings locked
+ * with a PIN (config-lock.ts) are applied last, so no config file can override them.
+ */
 function mergeConfigFiles(paths: string[]): { config: EnigmaConfig; sources: string[]; } {
     const sources: string[] = [];
     let config: EnigmaConfig = { ...CONFIG_DEFAULTS };
@@ -575,6 +588,8 @@ function mergeConfigFiles(paths: string[]): { config: EnigmaConfig; sources: str
         const raw = existsSync(path) ? readJson<Partial<EnigmaConfig>>(path) : null;
         if (raw) { config = { ...config, ...raw }; sources.push(path); }
     }
+    const locked = Object.entries(lockedValues()).filter(([field]) => field in CONFIG_DEFAULTS);
+    if (locked.length) config = { ...config, ...Object.fromEntries(locked) };
     return { config, sources };
 }
 
@@ -609,8 +624,12 @@ export function readProjectConfig(projectDir: string): Partial<EnigmaConfig> {
     return (existsSync(path) ? readJson<Partial<EnigmaConfig>>(path) : null) || {};
 }
 
-/** Write the merged object to `path`, creating its dir. Shared by every config writer. */
+/**
+ * Write the merged object to `path`, creating its dir. Shared by every config writer, and the one
+ * place a write to a PIN-locked setting is refused (throws ConfigLockedError).
+ */
 function writeConfigFile(path: string, next: Record<string, unknown>): string {
+    checkConfigWrite(readJson<Record<string, unknown>>(path) || {}, next, path === configPath("global"));
     const dir = join(path, "..");
     if (!isDir(dir)) mkdirSync(dir, { recursive: true });
     writeFileSync(path, `${JSON.stringify(next, null, 2)}\n`);
@@ -669,11 +688,7 @@ export function setToolPath(tool: string, binPath: string, scope: "global" | "lo
     const path = configPath(scope);
     const current = readJson<Record<string, unknown>>(path) || {};
     const existing = (current.toolPaths && typeof current.toolPaths === "object") ? current.toolPaths as Record<string, string> : {};
-    const next = { ...current, toolPaths: { ...existing, [tool]: binPath } };
-    const dir = join(path, "..");
-    if (!isDir(dir)) mkdirSync(dir, { recursive: true });
-    writeFileSync(path, JSON.stringify(next, null, 2) + "\n");
-    return path;
+    return writeConfigFile(path, { ...current, toolPaths: { ...existing, [tool]: binPath } });
 }
 
 /**
@@ -686,10 +701,7 @@ export function setPackAccount(key: string, account: string | null, scope: "glob
     const current = readJson<Record<string, unknown>>(path) || {};
     const existing = (current.packAccounts && typeof current.packAccounts === "object") ? { ...current.packAccounts as Record<string, string> } : {};
     if (account === null) delete existing[key]; else existing[key] = account;
-    const dir = join(path, "..");
-    if (!isDir(dir)) mkdirSync(dir, { recursive: true });
-    writeFileSync(path, `${JSON.stringify({ ...current, packAccounts: existing }, null, 2)}\n`);
-    return path;
+    return writeConfigFile(path, { ...current, packAccounts: existing });
 }
 
 /** Keys of EnigmaConfig holding a string list, maintained as a set in the config file. */
@@ -746,8 +758,5 @@ export function setSkillAgentOff(skill: string, agent: string, off: boolean): vo
     if (off) list.add(agent); else list.delete(agent);
     const nextMap = { ...existing };
     if (list.size) nextMap[skill] = [...list]; else delete nextMap[skill];
-    const next = { ...current, skillAgentsOff: nextMap };
-    const dir = join(path, "..");
-    if (!isDir(dir)) mkdirSync(dir, { recursive: true });
-    writeFileSync(path, JSON.stringify(next, null, 2) + "\n");
+    writeConfigFile(path, { ...current, skillAgentsOff: nextMap });
 }

@@ -36,6 +36,7 @@ Architecture and doctrine:
 - `adding-a-policy-skill.md` - checklist for a new policy skill.
 - `per-skill-config.md` - config values rendered into a skill's deployed SKILL.md (hash-excluded block, case blocks, `affectsSkills`). Read when a setting only matters inside one skill.
 - `runtime-config.md` - `.enigma.json`, the settings registry, memory-marker toggles, slash-command distribution, remote skills. Read when adding or changing any setting. (Large - skim for the setting you need.)
+- `config-lock.md` - PIN-locked settings (`enigma config lock`): the two choke points in `config.ts`, how each surface reports a refusal, and why it is not a privilege boundary. Read before adding a config writer.
 
 Subsystems (read the one you are touching):
 

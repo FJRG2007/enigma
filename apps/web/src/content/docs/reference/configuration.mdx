@@ -87,6 +87,24 @@ enigma config minimal-code ultra
 enigma config dashboard always
 ```
 
+### Lock a setting with a PIN
+
+An agent can run `enigma config` too, and sometimes raises a limit on its own. Lock the settings you want to keep:
+
+```bash
+enigma config lock subagent-limit subagent-turns compact-window
+```
+
+The first lock asks you to choose a PIN. A locked setting keeps its value whatever any `.enigma.json` says, including a project's. Changing it with `enigma config <key> <value>` asks for the PIN in your terminal; an agent has no terminal to type it in, so its attempt is refused and it is told why. The dashboard shows locked settings read-only.
+
+```bash
+enigma config lock                    # what is locked
+enigma config unlock subagent-limit   # release one
+enigma config unlock all              # remove every lock and the PIN
+```
+
+Forgot the PIN? Delete `~/.enigma/config-lock.json`. The same file is why the lock stops an agent changing a setting by the way, not a determined process running as you.
+
 ## /improve
 
 A slash command deployed to every agent (it runs inside the agent, not the CLI). Two modes: **implement** edits a focused area, **advisor** is read-only and writes self-contained plans for another agent to execute.

@@ -12,6 +12,7 @@ import { join } from "node:path";
 import * as acct from "./accounts";
 import { enigmaHome } from "./util";
 import { CONFIG_FILE } from "./config";
+import { isFieldLocked } from "./config-lock";
 import type { EnigmaConfig } from "./config";
 import { ALL_SETTINGS } from "./settings-registry";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -130,6 +131,7 @@ export async function importBundle(raw: unknown): Promise<ImportResult> {
         let n = 0;
         for (const [k, v] of Object.entries(b.config as Record<string, unknown>)) {
             if (!isImportableConfigKey(k)) { skipped.push(`config.${k}`); continue; }
+            if (isFieldLocked(k)) { skipped.push(`config.${k} (locked with a PIN)`); continue; }
             cur[k] = v; n++;
         }
         writeFileSync(globalConfigPath(), JSON.stringify(cur, null, 2) + "\n");

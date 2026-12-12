@@ -10,7 +10,7 @@ import { enigmaHome } from "./util";
 import { CliError, EXIT_FAILED } from "./cli-json";
 import { VALUE_CONFIG_KEYS, VALUE_KEY_RULES, runConfigCli } from "./settings";
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { CONFIG_DEFAULTS, configFilePath, readConfig, type EnigmaConfigKey } from "./config";
+import { CONFIG_DEFAULTS, configFieldOf, configFilePath, readConfig } from "./config";
 import { ALL_SETTINGS, CATEGORIES, parseBool, type Scope, type Setting } from "./settings-registry";
 
 /** Bumped when a field of the documents below changes meaning or goes away (fields are only added). */
@@ -54,12 +54,6 @@ const VALUE_KEY_HINTS: Record<string, string> = {
     "plan-weekly-reset": "weekly window reset, \"<weekday> HH:MM\"",
 };
 
-/** The .enigma.json field behind a CLI key, by the kebab-to-camel convention every key follows. */
-function fieldOf(key: string): EnigmaConfigKey | null {
-    const camel = key.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase()) as EnigmaConfigKey;
-    return camel in CONFIG_DEFAULTS ? camel : null;
-}
-
 function kindOf(s: Setting): SettingKind {
     return s.kind ?? (s.choices ? "choice" : "boolean");
 }
@@ -69,7 +63,7 @@ function kindOf(s: Setting): SettingKind {
  * choice as its name, a toggle as a boolean.
  */
 function defaultOf(s: Setting): unknown {
-    const field = fieldOf(s.key);
+    const field = configFieldOf(s.key);
     if (!field || s.secret) return null;
     const def = CONFIG_DEFAULTS[field];
     if (kindOf(s) !== "value") return def;
@@ -108,7 +102,7 @@ export function describeSettings(defaultsOnly: boolean): SettingDescription[] {
                 key: s.key, category: category.title, label: s.label, description: s.hint,
                 kind: kindOf(s), choices: s.choices ?? null,
                 scope: s.globalOnly ? "global" : "any",
-                storage: fieldOf(s.key) ? "enigma" : "external",
+                storage: configFieldOf(s.key) ? "enigma" : "external",
                 secret: Boolean(s.secret),
                 default: def,
                 current: live ? currentOf(s, scope) : def,
@@ -118,7 +112,7 @@ export function describeSettings(defaultsOnly: boolean): SettingDescription[] {
         }
     }
     for (const key of VALUE_CONFIG_KEYS) {
-        const field = fieldOf(key);
+        const field = configFieldOf(key);
         const def = field ? String(CONFIG_DEFAULTS[field]) : null;
         const current: unknown = live && field ? String(readConfig().config[field]) : def;
         out.push({

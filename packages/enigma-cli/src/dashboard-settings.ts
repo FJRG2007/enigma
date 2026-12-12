@@ -10,6 +10,8 @@
  * is no static import cycle with settings-registry -> dashboard (applyDashboardMode).
  */
 
+import { configFieldOf } from "./config";
+import { isFieldLocked } from "./config-lock";
 import { CATEGORIES, ALL_SETTINGS, parseBool, type ApplyResult, type Scope } from "./settings-registry";
 
 /** One setting flattened for the browser: its value plus how to render the control. */
@@ -34,6 +36,8 @@ export interface UiSetting {
     items: string[] | null;
     /** Placeholder/help for a list setting's add input, else null. */
     itemHint: string | null;
+    /** Locked with a PIN: the UI renders it read-only, since the PIN is asked for only in a terminal. */
+    locked: boolean;
 }
 
 export interface UiCategory { title: string; blurb: string; settings: UiSetting[]; }
@@ -41,6 +45,12 @@ export interface UiCategory { title: string; blurb: string; settings: UiSetting[
 /** The scope each setting is read/written at: globalOnly settings ignore the requested scope. */
 function scopeFor(globalOnly: boolean | undefined, scope: Scope): Scope {
     return globalOnly ? "global" : scope;
+}
+
+/** Whether a setting is locked with a PIN (config-lock.ts). */
+function isLocked(key: string): boolean {
+    const field = configFieldOf(key);
+    return field !== null && isFieldLocked(field);
 }
 
 /** Snapshot every registry setting's current value for the given scope (default global). */
@@ -64,6 +74,7 @@ export function serializeSettings(scope: Scope = "global"): UiCategory[] {
                 kind: s.kind === "list" ? "list" : null,
                 items: s.kind === "list" && s.listValues ? s.listValues(eff) : null,
                 itemHint: s.kind === "list" ? (s.itemHint ?? null) : null,
+                locked: isLocked(s.key),
             };
         }),
     }));

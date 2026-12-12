@@ -368,7 +368,8 @@ Commands:
   config [key val]     Configure settings: no args opens the interactive menu;
                        'config <key> <on|off> [-g|-l]' sets one (e.g. config claude-attribution on);
                        'config set k=v k2=v2' / 'config apply --file f.json' set many at once;
-                       'config --json' lists every key with its default and current value
+                       'config --json' lists every key with its default and current value;
+                       'config lock <key>' pins a setting behind a PIN so agents cannot change it
   memory render        The installed operating contract as plain text for a chat
                        system prompt (--target generic [--compact] [--skills] [--json])
   serve --http         Headless JSON API over recall, code graph and compression for a
@@ -729,6 +730,8 @@ commit guard, the convention guardrails and the EOF trimmer.
        enigma config --json [--defaults]
        enigma config set <key>=<value> [<key>=<value> ...] [-g | -l] [--json]
        enigma config apply --file <settings.json> [-g | -l] [--json]
+       enigma config lock [<key> ...]
+       enigma config unlock <key> [<key> ...] | all
 No arguments opens the interactive menu; 'config <key> <on|off>' sets one.
 
   -g, --global   Write to ~/.enigma.json (default)
@@ -739,6 +742,11 @@ No arguments opens the interactive menu; 'config <key> <on|off>' sets one.
   set / apply    Many settings in one process. The whole batch is validated first and
                  nothing is written when any pair is refused. The file is a JSON object
                  of "<key>": <value> (true/false = on/off).
+  lock / unlock  Pin settings to their current value behind a PIN (set on the first lock).
+                 A locked value wins over every .enigma.json, and changing it asks for the
+                 PIN in an interactive terminal, so an agent cannot. 'lock' alone lists
+                 what is locked; 'unlock all' removes every lock and the PIN. Forgot the
+                 PIN: delete ~/.enigma/config-lock.json.
 
 Keys: commit-emoji, update-notifier, auto-sync, share-sessions, shared-store, remote-skills, fullscreen, statusline,
 parallel-subagents, subagent-limit, compact-window, subagent-turns, subagent-compact-window, subagent-mechanical-model, output-style, minimal-code, compress, recall, codegraph, gate,

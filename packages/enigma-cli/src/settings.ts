@@ -8,6 +8,8 @@
 import { isIP } from "node:net";
 import { syncClaudeStatuslineRefresh } from "./claude";
 import type { ApplyResult, Scope } from "./settings-registry";
+import { ConfigLockedError, isUnlocked } from "./config-lock";
+import { isKeyLocked, promptPin, runLockCli } from "./config-lock-cli";
 import { ALL_SETTINGS, CATEGORIES, parseBool, valueLabel } from "./settings-registry";
 import { DASHBOARD_BINDS, readConfig, setEnigmaValue, type DashboardBind } from "./config";
 
@@ -25,7 +27,7 @@ function printEffective(): void {
                 : s.kind === "value"
                 ? (s.secret ? (s.readValue && s.readValue("global") ? "(set)" : "(not set)") : ((s.readValue ? s.readValue("global") : "") || s.unsetLabel || "(default)"))
                 : s.choices && s.readChoice ? s.readChoice("global") : valueLabel(s.read("global"));
-            console.log(`  ${s.key}: ${shown}`);
+            console.log(`  ${s.key}: ${shown}${isKeyLocked(s.key) ? " (locked)" : ""}`);
         }
         console.log("");
     }
@@ -64,9 +66,34 @@ export const VALUE_KEY_RULES: Record<string, (value: string) => boolean> = {
  * `enigma config` command. With no key on a TTY, opens the interactive TUI; with
  * no key on a non-TTY, prints effective values. With `<key> <on|off>`, writes that
  * setting at the given scope (default global; global-only settings ignore scope).
- * Returns a process exit code.
+ * `lock`/`unlock` manage PIN locks (config-lock-cli.ts). A write to a locked setting
+ * asks for the PIN on a terminal and is refused without one. Returns a process exit code.
  */
 export async function runConfigCli(positionals: string[], scope: Scope | null, interactive: boolean): Promise<number> {
+    const [rawKey, rawValue] = positionals;
+    if (rawKey === "lock" || rawKey === "unlock") return runLockCli(rawKey, positionals.slice(1), interactive);
+    const locked = rawKey !== undefined && isKeyLocked(rawKey);
+    const writes = rawValue !== undefined && rawValue.toLowerCase() !== "list";
+    if (locked && writes && !isUnlocked()) {
+        if (!interactive) {
+            console.error(`${rawKey}: ${new ConfigLockedError([rawKey]).message}.`);
+            return 1;
+        }
+        if (!(await promptPin(`change ${rawKey}`))) return 1;
+    }
+    try {
+        const code = await configCommand(positionals, scope, interactive);
+        if (locked && !writes) console.log(`Locked with a PIN; \`enigma config ${rawKey} <value>\` in a terminal asks for it.`);
+        return code;
+    } catch (err) {
+        if (!(err instanceof ConfigLockedError)) throw err;
+        console.error(`${rawKey}: ${err.message}.`);
+        return 1;
+    }
+}
+
+/** The body of `enigma config` once any PIN check has passed. */
+async function configCommand(positionals: string[], scope: Scope | null, interactive: boolean): Promise<number> {
     const [rawKey, rawValue] = positionals;
 
     if (!rawKey) {

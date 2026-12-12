@@ -240,6 +240,7 @@ enigma guard [--all]   Run the commit guard: staged files, --all for all tracked
                        CI). --json emits one document; exits 1 on findings, 2 if it
                        could not run at all
 enigma config [k v]    Show or set runtime toggles (e.g. config commit-emoji off)
+enigma config lock k   Pin a setting behind a PIN so agents cannot change it
 enigma <tool> [acct]   Launch claude | codex | opencode | kimi with an account's config
                        (explicit > active profile > tool active; auto-syncs first)
 enigma account ...     Manage per-tool accounts   enigma profile ...  Group them

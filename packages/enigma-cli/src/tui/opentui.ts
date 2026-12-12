@@ -919,8 +919,8 @@ async function runTui(opts: { showActions: boolean; hub?: HubContext; }): Promis
                 const setting = SETTING_BY_KEY.get(key);
                 if (!setting || savedOf(setting, sc) === v) continue;
                 try {
-                    if (setting.choices && typeof v === "string" && setting.writeChoice) setting.writeChoice(v, sc);
-                    else setting.write(Boolean(v), sc);
+                    const result = setting.choices && typeof v === "string" && setting.writeChoice ? setting.writeChoice(v, sc) : setting.write(Boolean(v), sc);
+                    if (result.error) { errors.push(`${setting.label}: ${result.error}`); continue; }
                     if (setting.affectsMemory) memoryScopes.add(sc);
                     if (setting.affectsSkills) skillScopes.add(sc);
                 } catch (err) { errors.push(`${setting.label}: ${(err as Error).message}`); }
@@ -997,7 +997,8 @@ async function runTui(opts: { showActions: boolean; hub?: HubContext; }): Promis
             const s = SETTING_BY_KEY.get(key);
             const items = listItemsOf(key);
             const it = items[i];
-            if (it && s?.removeItem) { s.removeItem(it, "global"); invalidateSettingReads(); }
+            const result = it && s?.removeItem ? s.removeItem(it, "global") : null;
+            if (result?.error) setSaveStatus({ kind: "err", msg: `${s!.label}: ${result.error}` });
             setListEdit((e) => e && { ...e, cursor: Math.max(0, Math.min(e.cursor, Math.max(0, items.length - 2))) });
         };
         const submitListAdd = (value: string): void => {
@@ -1005,7 +1006,8 @@ async function runTui(opts: { showActions: boolean; hub?: HubContext; }): Promis
             const target = listAdd;
             if (!target || !item) { setListAdd(null); return; }
             const s = SETTING_BY_KEY.get(target.key);
-            if (s?.addItem) { s.addItem(item, "global"); invalidateSettingReads(); }
+            const result = s?.addItem ? s.addItem(item, "global") : null;
+            if (result?.error) setSaveStatus({ kind: "err", msg: `${s!.label}: ${result.error}` });
             setListAdd(null); // back to the still-open list editor, now showing the new item
         };
         // Write a free-text value setting immediately (a blank value clears it), then close.

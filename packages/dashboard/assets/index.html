@@ -479,15 +479,16 @@
         .set-row.list { grid-column: 1 / -1; align-items: stretch; flex-direction: column; }
         .lchips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
         .lchip { display: inline-flex; align-items: center; gap: 4px; background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; padding: 3px 4px 3px 9px; font-size: 12px; color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-        .lchip .lx { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 13px; line-height: 1; padding: 0 4px; font-family: inherit; }
+        .lchip .lx { display: inline-flex; align-items: center; background: none; border: none; color: var(--muted); cursor: pointer; font-size: 13px; line-height: 1; padding: 0 4px; font-family: inherit; }
         .lchip .lx:hover { color: var(--accent2); }
         .lnone { color: var(--muted); font-size: 12px; margin-top: 8px; font-style: italic; }
         .ladd { display: flex; gap: 8px; margin-top: 8px; }
         .linput { flex: 1 1 auto; min-width: 0; height: var(--control-h); background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 10px; font-size: 13px; font-family: inherit; }
         .linput:focus, .editor:focus { outline: none; border-color: var(--accent); }
         textarea.linput { height: auto; padding: 8px 10px; }
-        .laddb { height: var(--control-h); background: var(--surface2); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 14px; font-size: 13px; font-weight: 500; cursor: pointer; font-family: inherit; }
+        .laddb { display: inline-flex; align-items: center; gap: 6px; height: var(--control-h); background: var(--surface2); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 14px; font-size: 13px; font-weight: 500; cursor: pointer; font-family: inherit; }
         .laddb:hover { border-color: var(--accent); }
+        .laddb:disabled, .lchip .lx:disabled, .linput:disabled, select.choice:disabled { opacity: .45; cursor: not-allowed; }
         /* API playground form + output. */
         .pg-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 12px; }
         .pg-field { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
@@ -3783,32 +3784,48 @@ export {
             return svg ? '<span class="aicon set-ic" title="' + esc(title) + '" aria-hidden="true">' + svg + "</span>" : "";
         }
 
+        // A setting locked with a PIN renders disabled; the reason and the way to change it are in
+        // the title and a tag, since the PIN is only ever asked for in a terminal.
+        // A function, not a const: settingRow is hoisted and can run before a const here is initialized.
+        function listIcon(name) {
+            return {
+            add: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
+            remove: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+            }[name];
+        }
+        function lockedAttr(s) {
+            return s.locked ? ' disabled title="' + esc("Locked with a PIN. Change it in a terminal: enigma config " + s.key + " <value>") + '"' : "";
+        }
+        function lockedTag(s) {
+            return s.locked ? ' <span class="tag">locked</span>' : "";
+        }
+
         function settingRow(s) {
             if (s.kind === "list") {
                 const items = s.items || [];
                 const chips = items.length
                     ? '<div class="lchips">' + items.map((it) => '<span class="lchip">' + esc(it)
-                        + '<button type="button" class="lx" title="remove" data-skey="' + esc(s.key) + '" data-item="' + esc(it) + '">x</button></span>').join("") + "</div>"
+                        + '<button type="button" class="lx" aria-label="' + esc("Remove " + it) + '"' + (s.locked ? lockedAttr(s) : ' title="Remove"') + ' data-skey="' + esc(s.key) + '" data-item="' + esc(it) + '">' + listIcon("remove") + "</button></span>").join("") + "</div>"
                     : '<div class="lnone">none - using the built-in defaults</div>';
-                const adder = '<div class="ladd"><input type="text" class="linput" data-skey="' + esc(s.key)
+                const adder = '<div class="ladd"><input type="text" class="linput"' + lockedAttr(s) + ' data-skey="' + esc(s.key)
                     + '" placeholder="' + esc(s.itemHint || "add an entry...") + '">'
-                    + '<button type="button" class="laddb" data-skey="' + esc(s.key) + '">Add</button></div>';
+                    + '<button type="button" class="laddb"' + lockedAttr(s) + ' data-skey="' + esc(s.key) + '">' + listIcon("add") + "Add</button></div>";
                 return '<div class="set-row list"><div class="set-meta"><div class="set-name">' + settingIcon(s.key) + labelWithBadges(s.label) + "</div>"
-                    + '<div class="set-hint">' + linkify(s.hint) + (s.globalOnly ? " · global" : "") + "</div>"
+                    + '<div class="set-hint">' + linkify(s.hint) + (s.globalOnly ? " · global" : "") + lockedTag(s) + "</div>"
                     + chips + adder + "</div></div>";
             }
             // A 2-value choice whose "off" is one of the two values is really a boolean, so
             // render it as a switch (like a pure bool); 3+ values stay a select with pretty labels.
             const asSwitch = !s.choices || (s.choices.length === 2 && s.choices.indexOf(s.offChoice) !== -1);
             const ctl = !asSwitch
-                ? '<select class="choice" data-skey="' + esc(s.key) + '" data-prev="' + esc(s.choice) + '">'
+                ? '<select class="choice"' + lockedAttr(s) + ' data-skey="' + esc(s.key) + '" data-prev="' + esc(s.choice) + '">'
                     + s.choices.map((c) => '<option value="' + esc(c) + '"' + (c === s.choice ? " selected" : "") + ">" + esc(prettyChoice(c)) + "</option>").join("")
                     + "</select>"
-                : '<button type="button" class="toggle' + (s.value ? " on" : "") + '" data-skey="' + esc(s.key)
+                : '<button type="button" class="toggle' + (s.value ? " on" : "") + '"' + lockedAttr(s) + ' data-skey="' + esc(s.key)
                     + '" data-kind="bool" role="switch" aria-checked="' + (s.value ? "true" : "false")
                     + '" data-on="' + (s.value ? 1 : 0) + '">' + (s.value ? "On" : "Off") + "</button>";
             return '<div class="set-row"><div class="set-meta"><div class="set-name">' + settingIcon(s.key) + labelWithBadges(s.label) + "</div>"
-                + '<div class="set-hint">' + linkify(s.hint) + (s.globalOnly ? " · global" : "") + "</div></div>"
+                + '<div class="set-hint">' + linkify(s.hint) + (s.globalOnly ? " · global" : "") + lockedTag(s) + "</div></div>"
                 + '<div class="set-ctl">' + ctl + "</div></div>";
         }
 

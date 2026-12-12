@@ -10,6 +10,7 @@
  */
 
 import * as conf from "./config";
+import { ConfigLockedError } from "./config-lock";
 import { AGENTS } from "./agents";
 import { setKimiTrust } from "./kimi";
 import * as claudeCfg from "./claude";
@@ -369,19 +370,34 @@ function swrRead<T extends boolean | string>(cacheKey: string, fn: () => T): T {
     return value;
 }
 
-/** Wrap a setting so reads are memoized and writes bust the cache. */
+/**
+ * Run a write, busting the read cache. A write refused by a PIN lock comes back as an
+ * ApplyResult error, the channel every surface (CLI, TUI, dashboard) already reports.
+ */
+function guardedWrite(write: () => ApplyResult): ApplyResult {
+    try {
+        return write();
+    } catch (err) {
+        if (err instanceof ConfigLockedError) return { changed: false, error: err.message };
+        throw err;
+    } finally {
+        invalidateSettingReads();
+    }
+}
+
+/** Wrap a setting so reads are memoized, writes bust the cache and lock refusals are reported. */
 function withReadCache(s: Setting): Setting {
     const wrapped: Setting = {
         ...s,
         read: (scope) => swrRead(`${s.key}/${scope}/bool`, () => s.read(scope)),
-        write: (value, scope) => { const r = s.write(value, scope); invalidateSettingReads(); return r; },
+        write: (value, scope) => guardedWrite(() => s.write(value, scope)),
     };
     if (s.readChoice) wrapped.readChoice = (scope) => swrRead(`${s.key}/${scope}/choice`, () => s.readChoice!(scope));
-    if (s.writeChoice) wrapped.writeChoice = (value, scope) => { const r = s.writeChoice!(value, scope); invalidateSettingReads(); return r; };
+    if (s.writeChoice) wrapped.writeChoice = (value, scope) => guardedWrite(() => s.writeChoice!(value, scope));
     if (s.kind === "list" && s.listValues) {
         wrapped.listValues = (scope) => JSON.parse(swrRead(`${s.key}/${scope}/list`, () => JSON.stringify(s.listValues!(scope)))) as string[];
-        if (s.addItem) wrapped.addItem = (item, scope) => { const r = s.addItem!(item, scope); invalidateSettingReads(); return r; };
-        if (s.removeItem) wrapped.removeItem = (item, scope) => { const r = s.removeItem!(item, scope); invalidateSettingReads(); return r; };
+        if (s.addItem) wrapped.addItem = (item, scope) => guardedWrite(() => s.addItem!(item, scope));
+        if (s.removeItem) wrapped.removeItem = (item, scope) => guardedWrite(() => s.removeItem!(item, scope));
     }
     return wrapped;
 }
