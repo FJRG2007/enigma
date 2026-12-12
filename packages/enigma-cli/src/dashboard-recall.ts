@@ -9,6 +9,7 @@
  */
 
 import * as conf from "./config";
+import { ConfigLockedError } from "./config-lock";
 import * as recall from "./recall";
 
 /** One observation row as the dashboard renders it (full fields, so the detail view needs no refetch). */
@@ -167,16 +168,19 @@ export async function applyRecallAction(op: string, payload: RecallActionPayload
         return out.ok ? { ok: true, view: recallDashboard() } : { ok: false, error: out.error };
     }
     if (op === "set-provider") {
-        if (payload.provider !== undefined) {
-            if (!conf.RECALL_PROVIDERS.includes(payload.provider as conf.RecallProvider)) return { ok: false, error: "unknown provider" };
-            conf.setEnigmaValue("recallProvider", payload.provider, "global");
+        if (payload.provider !== undefined && !conf.RECALL_PROVIDERS.includes(payload.provider as conf.RecallProvider)) return { ok: false, error: "unknown provider" };
+        try {
+            if (payload.provider !== undefined) conf.setEnigmaValue("recallProvider", payload.provider, "global");
+            if (typeof payload.model === "string") conf.setEnigmaValue("recallModel", payload.model.trim(), "global");
+            if (typeof payload.base === "string") conf.setEnigmaValue("recallApiBase", payload.base.trim(), "global");
+            // Empty string clears the key; undefined leaves it as-is (so the UI never has to echo it).
+            // Stored encrypted at rest (secret-box.ts).
+            if (typeof payload.key === "string") conf.setRecallApiKey(payload.key, "global");
+            if (typeof payload.llm === "boolean") conf.setEnigmaValue("recallLlm", payload.llm, "global");
+        } catch (err) {
+            if (!(err instanceof ConfigLockedError)) throw err;
+            return { ok: false, error: err.message, view: recallDashboard() };
         }
-        if (typeof payload.model === "string") conf.setEnigmaValue("recallModel", payload.model.trim(), "global");
-        if (typeof payload.base === "string") conf.setEnigmaValue("recallApiBase", payload.base.trim(), "global");
-        // Empty string clears the key; undefined leaves it as-is (so the UI never has to echo it).
-        // Stored encrypted at rest (secret-box.ts).
-        if (typeof payload.key === "string") conf.setRecallApiKey(payload.key, "global");
-        if (typeof payload.llm === "boolean") conf.setEnigmaValue("recallLlm", payload.llm, "global");
         return { ok: true, view: recallDashboard() };
     }
     return { ok: false, error: `unknown op '${op}'` };

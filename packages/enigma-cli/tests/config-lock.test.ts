@@ -193,3 +193,29 @@ test("in a terminal unlock releases a setting at its pinned value, and unlock al
     expect(lock.hasPin()).toBe(false);
     expect(config.readConfig().config.gate).toBe(true);
 });
+
+test("lock pins the global value, never a repo-local one", async () => {
+    config.setEnigmaValue("subagentLimit", 3, "global");
+    writeFileSync(config.configFilePath("local"), JSON.stringify({ subagentLimit: 12, dashboardBind: "lan" }));
+    typed.push(PIN, PIN);
+    expect(await quietly(() => settings.runConfigCli(["lock", "subagent-limit", "dashboard-bind"], null, true))).toBe(0);
+    expect(lock.lockedValues()).toEqual({ subagentLimit: 3, dashboardBind: config.CONFIG_DEFAULTS.dashboardBind });
+});
+
+test("lock refuses an internal field that `enigma config` does not list", async () => {
+    typed.push(PIN, PIN);
+    expect(await quietly(() => settings.runConfigCli(["lock", "tool-paths"], null, true))).toBe(1);
+    expect(lock.hasPin()).toBe(false);
+});
+
+test("a project override of a locked setting is marked locked and refused with the reason", async () => {
+    const projects = await import("../src/dashboard-projects");
+    expect(projects.addProject(project, "fixture-project").ok).toBe(true);
+    lockAs({ parallelSubagents: true });
+    const detail = projects.projectDetail(project);
+    expect("config" in detail && detail.config.find((c) => c.key === "parallel-subagents")?.locked).toBe(true);
+    const out = await projects.applyProjectAction(project, { op: "config-set", key: "parallel-subagents", value: false });
+    expect(out.ok).toBe(false);
+    expect(out.error).toContain("locked with a PIN");
+    expect(config.readProjectConfig(project).parallelSubagents).toBeUndefined();
+}, 30000);

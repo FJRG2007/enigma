@@ -23,6 +23,7 @@
  */
 
 import * as conf from "./config";
+import { ConfigLockedError } from "./config-lock";
 import { isIPv6 } from "node:net";
 import { resolveBin } from "./util";
 import { fileURLToPath } from "node:url";
@@ -395,6 +396,21 @@ function serveSettings(res: import("node:http").ServerResponse): void {
         .catch(() => { res.writeHead(500, JSON_HDR); res.end('{"error":"settings unavailable"}'); });
 }
 
+/**
+ * Run a config write from a request handler. A setting locked with a PIN answers 409 with the
+ * reason instead of throwing out of the request callback. Returns whether the write happened.
+ */
+function writeUnlessLocked(res: import("node:http").ServerResponse, write: () => void): boolean {
+    try {
+        write();
+        return true;
+    } catch (err) {
+        if (!(err instanceof ConfigLockedError)) throw err;
+        res.writeHead(409, JSON_HDR); res.end(JSON.stringify({ ok: false, error: err.message }));
+        return false;
+    }
+}
+
 /** Persist the preferred dashboard port (0 = auto, else 1-65535). Needs a restart to rebind. */
 function writeDashboardPort(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse): void {
     let body = "";
@@ -404,7 +420,7 @@ function writeDashboardPort(req: import("node:http").IncomingMessage, res: impor
         try { parsed = JSON.parse(body || "{}"); } catch { res.writeHead(400, JSON_HDR); res.end('{"error":"bad json"}'); return; }
         const n = Number(parsed.value);
         if (!Number.isInteger(n) || n < 0 || n > 65535) { res.writeHead(400, JSON_HDR); res.end('{"error":"port must be 0 (auto) or 1-65535"}'); return; }
-        conf.setEnigmaValue("dashboardPort", n, "global");
+        if (!writeUnlessLocked(res, () => conf.setEnigmaValue("dashboardPort", n, "global"))) return;
         const restartNote = n === boundPort || (n === 0 && [80, 24282].includes(boundPort))
             ? "" : "Restart the dashboard (enigma dashboard) to bind the new port.";
         res.writeHead(200, JSON_HDR); res.end(JSON.stringify({ ok: true, dashboardPort: n, runningPort: boundPort, restartNote }));
@@ -915,11 +931,11 @@ function writePlan(req: import("node:http").IncomingMessage, res: import("node:h
         const field = typeof parsed.key === "string" ? PLAN_FIELDS[parsed.key as keyof typeof PLAN_FIELDS] : undefined;
         if (!field) { res.writeHead(400, JSON_HDR); res.end('{"error":"unknown plan key"}'); return; }
         if (field === "planWeeklyReset") {
-            conf.setEnigmaValue("planWeeklyReset", String(parsed.value || "mon 00:00"), "global");
+            if (!writeUnlessLocked(res, () => conf.setEnigmaValue("planWeeklyReset", String(parsed.value || "mon 00:00"), "global"))) return;
         } else {
             const n = Number(parsed.value);
             if (!Number.isFinite(n) || n < 0) { res.writeHead(400, JSON_HDR); res.end('{"error":"bad number"}'); return; }
-            conf.setEnigmaValue(field, n, "global");
+            if (!writeUnlessLocked(res, () => conf.setEnigmaValue(field, n, "global"))) return;
         }
         snapshot = null; // force the next /api/stats to recompute the windows with the new limit
         res.writeHead(200, JSON_HDR); res.end('{"ok":true}');

@@ -8,15 +8,20 @@
 
 import * as p from "@clack/prompts";
 import * as lock from "./config-lock";
+import { VALUE_CONFIG_KEYS } from "./settings";
 import { ALL_SETTINGS, valueLabel, type Setting } from "./settings-registry";
-import { configFieldOf, readConfig, setEnigmaValue, type EnigmaConfigKey } from "./config";
+import { configFieldOf, readGlobalConfig, setEnigmaValue, type EnigmaConfigKey } from "./config";
 
 /** Wait after a wrong PIN, so a scripted terminal cannot try PINs quickly. */
 const WRONG_PIN_DELAY_MS = 2000;
 
-/** The .enigma.json field a kebab-case `enigma config` key stores, or null when it cannot be locked. */
+/**
+ * The .enigma.json field a kebab-case `enigma config` key stores, or null when it cannot be locked:
+ * only keys `enigma config` lists, never an internal map such as tool paths or pack accounts.
+ */
 function lockFieldOf(key: string): EnigmaConfigKey | null {
-    return /^[a-z][a-z0-9-]*$/.test(key) ? configFieldOf(key) : null;
+    const listed = ALL_SETTINGS.some((s) => s.key === key) || VALUE_CONFIG_KEYS.includes(key);
+    return listed ? configFieldOf(key) : null;
 }
 
 /** Whether `key` names a setting that is locked right now. */
@@ -37,7 +42,7 @@ function shownValue(key: string, field: EnigmaConfigKey): string {
     if (setting?.readValue) return setting.readValue("global") || setting.unsetLabel || "(default)";
     if (setting?.readChoice) return setting.readChoice("global");
     if (setting) return valueLabel(setting.read("global"));
-    return JSON.stringify(readConfig().config[field]);
+    return JSON.stringify(readGlobalConfig()[field]);
 }
 
 /**
@@ -148,7 +153,7 @@ export async function runLockCli(command: "lock" | "unlock", keys: string[], int
         if (!pin) return 1;
         lock.createPin(pin);
     }
-    const { config } = readConfig();
+    const config = readGlobalConfig();
     lock.lockFields(Object.fromEntries([...fields.values()].map((f) => [f, config[f]])));
     for (const [key, field] of fields) console.log(`Locked ${key} = ${shownValue(key, field)}.`);
     console.log("Agents can no longer change these; `enigma config <key> <value>` in your terminal asks for the PIN.");

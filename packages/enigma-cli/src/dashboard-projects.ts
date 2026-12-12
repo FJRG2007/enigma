@@ -17,6 +17,7 @@
  */
 
 import * as conf from "./config";
+import { ConfigLockedError, isFieldLocked } from "./config-lock";
 import { ALL_SETTINGS } from "./settings-registry";
 import { inspectSkills, readSkillMeta } from "./skills";
 import { execFile, execFileSync } from "node:child_process";
@@ -48,6 +49,8 @@ export interface ProjectSettingValue {
     choice?: string;
     /** True when the project's own .enigma.json sets this key (vs inheriting global/default). */
     overridden: boolean;
+    /** True when the setting is locked with a PIN (config-lock.ts): one value everywhere, not editable here. */
+    locked: boolean;
 }
 
 export interface ProjectAgentInfo { name: string; label: string; installed: boolean; deployed: string[]; }
@@ -216,19 +219,14 @@ export function removeProject(path: string): { projects: ProjectStatus[]; } {
 /** The settings that make sense per-project and live in .enigma.json (not agent-native config). */
 const PROJECT_SETTING_KEYS = ["gate", "auto-sync", "compress", "output-style", "minimal-code", "parallel-subagents", "skill-update-policy"];
 
-/** kebab CLI key -> camelCase EnigmaConfig field (the registry's documented convention). */
-function configField(cliKey: string): conf.EnigmaConfigKey {
-    return cliKey.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase()) as conf.EnigmaConfigKey;
-}
-
 function projectConfig(projectPath: string): ProjectSettingValue[] {
     const eff = conf.readConfigAt(projectPath) as unknown as Record<string, unknown>;
     const own = conf.readProjectConfig(projectPath) as unknown as Record<string, unknown>;
     const out: ProjectSettingValue[] = [];
     for (const key of PROJECT_SETTING_KEYS) {
         const s = ALL_SETTINGS.find((x) => x.key === key);
-        if (!s) continue;
-        const field = configField(key);
+        const field = conf.configFieldOf(key);
+        if (!s || !field) continue;
         const raw = eff[field];
         const offChoice = s.offChoice ?? "off";
         out.push({
@@ -240,6 +238,7 @@ function projectConfig(projectPath: string): ProjectSettingValue[] {
             value: s.choices ? String(raw) !== offChoice : Boolean(raw),
             choice: s.choices ? String(raw) : undefined,
             overridden: Object.prototype.hasOwnProperty.call(own, field),
+            locked: isFieldLocked(field),
         });
     }
     return out;
@@ -248,14 +247,27 @@ function projectConfig(projectPath: string): ProjectSettingValue[] {
 function setProjectConfig(projectPath: string, key: string, value: boolean | string): ActionResult {
     if (!PROJECT_SETTING_KEYS.includes(key)) return { ok: false, error: `Not a project setting: ${key}` };
     const s = ALL_SETTINGS.find((x) => x.key === key);
-    const field = configField(key);
-    if (typeof value === "string") {
-        if (!s?.choices?.includes(value)) return { ok: false, error: `Invalid value for ${key}: ${value}` };
-        conf.setEnigmaValueAt(projectPath, field, value);
-    } else {
-        conf.setEnigmaValueAt(projectPath, field, value);
+    const field = conf.configFieldOf(key);
+    if (!field) return { ok: false, error: `Not a project setting: ${key}` };
+    if (typeof value === "string" && !s?.choices?.includes(value)) return { ok: false, error: `Invalid value for ${key}: ${value}` };
+    return writeProjectConfig(() => conf.setEnigmaValueAt(projectPath, field, value));
+}
+
+function unsetProjectConfig(projectPath: string, key: string): ActionResult {
+    const field = PROJECT_SETTING_KEYS.includes(key) ? conf.configFieldOf(key) : null;
+    if (!field) return { ok: false, error: "Missing or invalid key." };
+    return writeProjectConfig(() => conf.unsetEnigmaValueAt(projectPath, field));
+}
+
+/** Run a project config write, reporting a refusal of a PIN-locked setting with its reason. */
+function writeProjectConfig(write: () => unknown): ActionResult {
+    try {
+        write();
+        return { ok: true };
+    } catch (e) {
+        if (e instanceof ConfigLockedError) return { ok: false, error: e.message };
+        throw e;
     }
-    return { ok: true };
 }
 
 // --- per-project skills (direct deploy/remove of the skill dir) -----------------
@@ -375,8 +387,7 @@ export async function applyProjectAction(path: string, payload: ProjectActionPay
                 : { ok: false, error: "Missing key/value." };
             break;
         case "config-unset":
-            if (payload.key && PROJECT_SETTING_KEYS.includes(payload.key)) { conf.unsetEnigmaValueAt(norm, configField(payload.key)); result = { ok: true }; }
-            else result = { ok: false, error: "Missing or invalid key." };
+            result = unsetProjectConfig(norm, payload.key ?? "");
             break;
         case "autoskills-detect":
             result = await runAutoskillsDetect(norm);
