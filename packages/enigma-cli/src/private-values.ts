@@ -87,6 +87,14 @@ function isPublicHost(host: string): boolean {
     return PUBLIC_HOSTS.some((d) => host === d || host.endsWith(`.${d}`));
 }
 
+/**
+ * Script extensions that are also TLDs. Measured in a real store: `install.sh`, `update-zone.sh`,
+ * `client.py` and `prompt.py` were all learned as private domains and then blocked commits that
+ * named the file. A bare `name.sh` / `name.py` is taken as a file; written as a link
+ * (`https://name.sh`) it is still a host.
+ */
+const FILE_EXTENSION_TLDS = new Set(["sh", "py"]);
+
 const IPV4 = /(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\d]|\.\d)/g;
 const HOST = /(?<![\w@.$-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,24})(?![\w-]|\.[a-z0-9])/gi;
 /** The words a version number follows in logs and environment dumps. */
@@ -122,6 +130,11 @@ export function extractValues(text: string, kinds: PrivateValueKind[] = ["host",
             // `Checker$1.run`, `step2.app`: a name whose registrable label is only digits is code, not a site.
             const labels = host.split(".");
             if (/^\d+$/.test(labels[labels.length - 2] ?? "")) continue;
+            // A path segment (`scripts/deploy.sh`, `https://host/a/b.io`) is a file; only `//` comes before a host.
+            const before = withoutEmails.slice(Math.max(0, m.index! - 2), m.index);
+            const isLink = before === "//";
+            if (!isLink && /[\\/]$/.test(before)) continue;
+            if (!isLink && labels.length === 2 && FILE_EXTENSION_TLDS.has(labels[1]!)) continue;
             out.set(host, "host");
         }
     }
@@ -136,7 +149,10 @@ export function readPrivateValues(now = Date.now()): PrivateValue[] {
         return raw.values.filter((v): v is PrivateValue => !!v && typeof v === "object"
             && typeof (v as PrivateValue).value === "string" && (v as PrivateValue).value.length >= 4
             && ["host", "ip", "email"].includes((v as PrivateValue).kind) && typeof (v as PrivateValue).at === "number"
-            && Array.isArray((v as PrivateValue).publicIn) && now - (v as PrivateValue).at < TTL_MS);
+            && Array.isArray((v as PrivateValue).publicIn) && now - (v as PrivateValue).at < TTL_MS
+            // A host learned before a rule tightened (a script name such as `install.sh`) is re-checked
+            // against the current rules, so an old false positive stops blocking commits.
+            && ((v as PrivateValue).kind !== "host" || extractValues((v as PrivateValue).value, ["host"]).length > 0));
     } catch { return []; }
 }
 

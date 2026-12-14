@@ -44,16 +44,31 @@ test("extracts deployment hosts, real IPs and emails, and leaves public and code
         "loopback 127.0.0.1, docs range 192.0.2.10, resolver 1.1.1.1, version 10.0.26200.1",
         "preview at my-shop.vercel.app",
         "Found status: OUTDATED Current: 1.10.0.1 Target: 1.10.2.1, java=21.0.13.1, at VersionChecker$1.run(VersionChecker.java:117)",
+        "curl -fsSL https://raw.githubusercontent.com/o/r/main/scripts/install.sh | sh, then run update-zone.sh and client.py",
+        "fetch https://cdn.acme-widgets.io/assets/logo.io and C:\\ops\\deploy.co",
+        "the docs live at https://acme-tools.sh",
     ].join("\n"));
     const values = found.map((f) => `${f.kind}:${f.value}`).sort();
     expect(values).toEqual([
         "email:ops@acme-widgets.io",
+        "host:acme-tools.sh",
         "host:acme-widgets.io",
+        "host:cdn.acme-widgets.io",
         "host:my-shop.vercel.app",
         "host:shop.acme-widgets.io",
         "ip:192.168.1.40",
         "ip:84.21.7.19",
     ]);
+});
+
+test("a script name learned as a host before the file rule existed no longer counts", () => {
+    const path = pv.privateValuesPath();
+    mkdirSync(dirname(path), { recursive: true });
+    const at = Date.now();
+    const stored = (value: string) => ({ value, kind: "host", at, publicIn: [] });
+    writeFileSync(path, JSON.stringify({ values: [stored("install.sh"), stored("client.py"), stored("acme-widgets.io")] }));
+    expect(pv.readPrivateValues().map((v) => v.value)).toEqual(["acme-widgets.io"]);
+    writeFileSync(path, JSON.stringify({ values: [] }));
 });
 
 test("a learned value blocks other repositories and stays allowed where it is already public", () => {

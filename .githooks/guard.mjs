@@ -48,11 +48,230 @@ var TTL_MS = 120 * 24 * 60 * 60 * 1e3;
 function privateValuesPath() {
   return join2(process.env.ENIGMA_CONFIG_HOME || homedir2(), ".enigma", "private-values.json");
 }
+var TLDS = /* @__PURE__ */ new Set([
+  "com",
+  "net",
+  "org",
+  "io",
+  "dev",
+  "app",
+  "co",
+  "ai",
+  "me",
+  "info",
+  "biz",
+  "xyz",
+  "tech",
+  "cloud",
+  "sh",
+  "so",
+  "gg",
+  "tv",
+  "site",
+  "online",
+  "store",
+  "shop",
+  "page",
+  "link",
+  "live",
+  "space",
+  "website",
+  "digital",
+  "agency",
+  "studio",
+  "network",
+  "es",
+  "eu",
+  "us",
+  "uk",
+  "de",
+  "fr",
+  "it",
+  "pt",
+  "nl",
+  "be",
+  "ch",
+  "at",
+  "se",
+  "no",
+  "dk",
+  "fi",
+  "pl",
+  "cz",
+  "ie",
+  "ru",
+  "mx",
+  "ar",
+  "br",
+  "cl",
+  "pe",
+  "uy",
+  "ve",
+  "ec",
+  "bo",
+  "py",
+  "cr",
+  "ca",
+  "au",
+  "nz",
+  "in",
+  "jp",
+  "cn",
+  "kr",
+  "tw",
+  "sg",
+  "hk",
+  "za",
+  "cat",
+  "gal",
+  "eus",
+  "lat",
+  "pro",
+  "work",
+  "run",
+  "host",
+  "systems",
+  "solutions",
+  "services",
+  "email",
+  "one"
+]);
+var PUBLIC_HOSTS = [
+  "github.com",
+  "githubusercontent.com",
+  "github.io",
+  "gitlab.com",
+  "bitbucket.org",
+  "npmjs.com",
+  "npmjs.org",
+  "yarnpkg.com",
+  "pypi.org",
+  "crates.io",
+  "rubygems.org",
+  "nuget.org",
+  "golang.org",
+  "go.dev",
+  "nodejs.org",
+  "deno.land",
+  "bun.sh",
+  "jsr.io",
+  "google.com",
+  "googleapis.com",
+  "gstatic.com",
+  "youtube.com",
+  "microsoft.com",
+  "windows.com",
+  "live.com",
+  "office.com",
+  "apple.com",
+  "icloud.com",
+  "amazon.com",
+  "amazonaws.com",
+  "cloudflare.com",
+  "vercel.com",
+  "netlify.com",
+  "heroku.com",
+  "anthropic.com",
+  "claude.ai",
+  "claude.com",
+  "openai.com",
+  "mozilla.org",
+  "w3.org",
+  "whatwg.org",
+  "ietf.org",
+  "wikipedia.org",
+  "stackoverflow.com",
+  "stackexchange.com",
+  "reddit.com",
+  "x.com",
+  "twitter.com",
+  "linkedin.com",
+  "facebook.com",
+  "instagram.com",
+  "discord.com",
+  "discord.gg",
+  "slack.com",
+  "medium.com",
+  "dev.to",
+  "react.dev",
+  "reactjs.org",
+  "nextjs.org",
+  "vuejs.org",
+  "svelte.dev",
+  "angular.dev",
+  "astro.build",
+  "tailwindcss.com",
+  "typescriptlang.org",
+  "prisma.io",
+  "docker.com",
+  "jsdelivr.net",
+  "unpkg.com",
+  "cdnjs.cloudflare.com",
+  "fonts.googleapis.com",
+  "shields.io",
+  "example.com",
+  "example.org",
+  "example.net",
+  "localhost.com",
+  "gmail.com",
+  "outlook.com",
+  "hotmail.com",
+  "yahoo.com",
+  "proton.me",
+  "protonmail.com"
+];
+function isUnremarkableIp(ip) {
+  const [a, b, c] = ip.split(".").map(Number);
+  if (a === 127 || a === 0 || a === 255 || a >= 224) return true;
+  if (a === 192 && b === 0 && c === 2 || a === 198 && b === 51 && c === 100 || a === 203 && b === 0 && c === 113) return true;
+  return ["1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9", "208.67.222.222", "208.67.220.220"].includes(ip);
+}
+function isPublicHost(host) {
+  return PUBLIC_HOSTS.some((d) => host === d || host.endsWith(`.${d}`));
+}
+var FILE_EXTENSION_TLDS = /* @__PURE__ */ new Set(["sh", "py"]);
+var IPV4 = /(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\d]|\.\d)/g;
+var HOST = /(?<![\w@.$-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,24})(?![\w-]|\.[a-z0-9])/gi;
+var VERSION_BEFORE = /(?<![a-z])(?:version|ver|current|target|latest|java|node|python|sdk|build|release|v)\s*[:=]?\s*$/i;
+var EMAIL = /(?<![\w.+-])[a-z0-9._%+-]{1,64}@((?:[a-z0-9-]+\.)+[a-z]{2,24})(?![\w-])/gi;
+function extractValues(text, kinds = ["host", "ip", "email"]) {
+  const out = /* @__PURE__ */ new Map();
+  if (kinds.includes("email")) {
+    for (const m of text.matchAll(EMAIL)) {
+      const value = m[0].toLowerCase();
+      const domain = m[1].toLowerCase();
+      if (!TLDS.has(domain.split(".").pop()) || /(^|\.)example\.(com|org|net)$|\.(test|invalid|local)$/.test(domain)) continue;
+      if (/noreply|no-reply/.test(value)) continue;
+      out.set(value, "email");
+    }
+  }
+  if (kinds.includes("ip")) {
+    for (const m of text.matchAll(IPV4)) {
+      if (isUnremarkableIp(m[0]) || VERSION_BEFORE.test(text.slice(Math.max(0, m.index - 24), m.index))) continue;
+      out.set(m[0], "ip");
+    }
+  }
+  if (kinds.includes("host")) {
+    const withoutEmails = text.replace(EMAIL, " ");
+    for (const m of withoutEmails.matchAll(HOST)) {
+      const host = m[0].toLowerCase().replace(/^www\./, "");
+      if (!TLDS.has(m[1].toLowerCase()) || isPublicHost(host)) continue;
+      const labels = host.split(".");
+      if (/^\d+$/.test(labels[labels.length - 2] ?? "")) continue;
+      const before = withoutEmails.slice(Math.max(0, m.index - 2), m.index);
+      const isLink = before === "//";
+      if (!isLink && /[\\/]$/.test(before)) continue;
+      if (!isLink && labels.length === 2 && FILE_EXTENSION_TLDS.has(labels[1])) continue;
+      out.set(host, "host");
+    }
+  }
+  return [...out].map(([value, kind]) => ({ value, kind }));
+}
 function readPrivateValues(now = Date.now()) {
   try {
     const raw = JSON.parse(readFileSync2(privateValuesPath(), "utf8"));
     if (!Array.isArray(raw.values)) return [];
-    return raw.values.filter((v) => !!v && typeof v === "object" && typeof v.value === "string" && v.value.length >= 4 && ["host", "ip", "email"].includes(v.kind) && typeof v.at === "number" && Array.isArray(v.publicIn) && now - v.at < TTL_MS);
+    return raw.values.filter((v) => !!v && typeof v === "object" && typeof v.value === "string" && v.value.length >= 4 && ["host", "ip", "email"].includes(v.kind) && typeof v.at === "number" && Array.isArray(v.publicIn) && now - v.at < TTL_MS && (v.kind !== "host" || extractValues(v.value, ["host"]).length > 0));
   } catch {
     return [];
   }
