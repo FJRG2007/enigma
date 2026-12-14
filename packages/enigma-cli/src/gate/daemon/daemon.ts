@@ -30,7 +30,7 @@ import {
 } from "../config";
 import {
     type DaemonPIDFile,
-    processRunning,
+    daemonLockHolder,
     processStartTime,
     reapOrphanedServers,
     readDaemonPIDFileData
@@ -128,13 +128,6 @@ export async function runWithOptions(p: Paths, d: gateDb.Database, stepFactory?:
 }
 
 /**
- * How far a lock holder's recorded start may be from its real one and still be the same process.
- * Loose on purpose: the record can be the runtime's own estimate, seconds off on a loaded machine,
- * and a wrong takeover costs the holder's runs while a wrong refusal costs one start.
- */
-const LOCK_START_TOLERANCE_MS = 60_000;
-
-/**
  * Takes the daemon lock: a file created exclusively, holding this process's pid record. A lock
  * whose holder is gone, or whose pid now belongs to a process started at another time, is
  * taken over; one whose holder cannot be checked is left alone, since the cost of a wrong
@@ -149,12 +142,7 @@ export function acquireDaemonLock(path: string, record: DaemonPIDFile): boolean 
         } catch (err) {
             if ((err as NodeJS.ErrnoException).code !== "EEXIST") return true; // unlockable dir: run as before
         }
-        let holder: DaemonPIDFile | null = null;
-        try { holder = readDaemonPIDFileData(readFileSync(path, "utf8")); } catch { /* unreadable: stale */ }
-        if (holder && holder.pid !== record.pid && processRunning(holder.pid) !== false) {
-            const started = holder.startedAt ? processStartTime(holder.pid) : null;
-            if (!holder.startedAt || started === null || Math.abs(started.getTime() - holder.startedAt.getTime()) < LOCK_START_TOLERANCE_MS) return false;
-        }
+        if (daemonLockHolder(path, record.pid) > 0) return false;
         removeQuietly(path);
     }
     return false;

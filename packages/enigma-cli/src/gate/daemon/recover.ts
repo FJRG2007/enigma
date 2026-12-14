@@ -140,6 +140,27 @@ export function readDaemonPIDFile(path: string): DaemonPIDFile {
 }
 
 /**
+ * How far a lock holder's recorded start may be from its real one and still be the same process.
+ * Loose on purpose: the record can be the runtime's own estimate, seconds off on a loaded machine,
+ * and a wrong takeover costs the holder's runs while a wrong refusal costs one start.
+ */
+const LOCK_START_TOLERANCE_MS = 60_000;
+
+/**
+ * The pid of the daemon holding the lock at `path`, or 0 when no other live daemon holds it. A
+ * holder whose pid now belongs to a process started at another time is not a holder; one whose
+ * start cannot be checked is, since the cost of a wrong takeover is someone's runs.
+ */
+export function daemonLockHolder(path: string, selfPid: number): number {
+    let holder: DaemonPIDFile;
+    try { holder = readDaemonPIDFile(path); } catch { return 0; }
+    if (holder.pid === selfPid || processRunning(holder.pid) === false) return 0;
+    const started = holder.startedAt ? processStartTime(holder.pid) : null;
+    if (!holder.startedAt || started === null || Math.abs(started.getTime() - holder.startedAt.getTime()) < LOCK_START_TOLERANCE_MS) return holder.pid;
+    return 0;
+}
+
+/**
  * Reports whether the daemon PID file points at a live process that is not us.
  * The recovery path runs before the new daemon writes its own PID file, so any
  * live PID here belongs to a predecessor. Fails safe: any uncertainty (a read

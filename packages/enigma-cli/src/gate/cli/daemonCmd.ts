@@ -29,7 +29,7 @@ import type { StepName } from "../types";
 import { spawn } from "node:child_process";
 import { out, sDim, sGreen, openDb, errMessage } from "./common";
 import { openSync, closeSync, unlinkSync } from "node:fs";
-import { processRunning, readDaemonPIDFile } from "../daemon/recover";
+import { processRunning, daemonLockHolder, readDaemonPIDFile } from "../daemon/recover";
 
 /** Spawns a detached daemon for `paths`; returns its PID (0 when unknown). */
 export type SpawnDaemon = (paths: Paths) => number | undefined;
@@ -152,12 +152,7 @@ function gateDaemonArgv(): string[] {
 
 /** Whether a live daemon other than `pid` holds the daemon lock. */
 function lockHeldByOther(paths: Paths, pid: number): boolean {
-    try {
-        const holder = readDaemonPIDFile(paths.daemonLock()).pid;
-        return holder !== pid && processRunning(holder) === true;
-    } catch {
-        return false;
-    }
+    return daemonLockHolder(paths.daemonLock(), pid) > 0;
 }
 
 /**
@@ -198,6 +193,10 @@ export async function startDaemon(paths: Paths, spawnFn: SpawnDaemon = spawnDeta
     paths.ensureDirs();
     if (await isDaemonRunning(paths)) {
         throw new Error("daemon already running");
+    }
+    if (lockHeldByOther(paths, 0)) {
+        await waitForDaemonStart(paths);
+        return;
     }
     cleanupDaemonArtifacts(paths);
     const pid = spawnFn(paths);

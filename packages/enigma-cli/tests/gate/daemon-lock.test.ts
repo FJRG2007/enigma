@@ -54,3 +54,22 @@ test("a daemon that finds the lock held exits without failing runs or deleting w
         db.close();
     }
 }, 60_000);
+
+test("starting while a live daemon holds the lock leaves its socket and pid file alone and spawns nothing", async () => {
+    const { startDaemon } = await import("@/gate/cli/daemonCmd");
+    const paths = Paths.withRoot(join(ROOT, "busy"));
+    paths.ensureDirs();
+    writeFileSync(paths.daemonLock(), JSON.stringify({ pid: holder.pid }));
+    writeFileSync(paths.pidFile(), JSON.stringify({ pid: holder.pid }));
+    writeFileSync(paths.socket(), "");
+    let spawned = false;
+    process.env.ENIGMA_GATE_DAEMON_START_TIMEOUT = "300";
+    try {
+        await expect(startDaemon(paths, () => { spawned = true; return 0; })).rejects.toThrow(/still starting/);
+    } finally {
+        delete process.env.ENIGMA_GATE_DAEMON_START_TIMEOUT;
+    }
+    expect(spawned).toBe(false);
+    expect(existsSync(paths.pidFile())).toBe(true);
+    expect(existsSync(paths.socket())).toBe(true);
+});
