@@ -38,7 +38,7 @@ import { applyClaudeHook } from "./claude-hooks";
 import { existsSync, readFileSync } from "node:fs";
 import { parseGuardPayload } from "./attribution-guard";
 import type { HookGroup, HookWrite } from "./claude-hooks";
-import { commandSegments, programName, words } from "./browser-guard";
+import { commandSegments, programName, shellPath, words } from "./shell-words";
 
 /** Marker identifying enigma's handlers in settings.json (see applyClaudeHook), and the hidden command itself. */
 export const PUSH_GUARD_MARKER = "__push-guard";
@@ -83,7 +83,7 @@ export function parsePush(segment: string, cwd: string): PushPlan | null {
     let dir = cwd;
     for (i++; i < all.length; i++) {
         const w = all[i]!;
-        if (w === "-C") dir = resolve(dir, all[++i] ?? ".");
+        if (w === "-C") { const next = all[++i] ?? "."; dir = shellPath(next, dir) ?? resolve(dir, next); }
         else if (w === "-c") i++;
         else if (!w.startsWith("-")) break;
     }
@@ -301,7 +301,7 @@ export async function pushRefusal(command: string, cwd: string, deadline = Date.
     for (const segment of commandSegments(command)) {
         const w = words(segment);
         const cd = programName(w[0] ?? "");
-        if ((cd === "cd" || cd === "set-location" || cd === "pushd") && w[1]) { dir = resolve(dir, w[1]); continue; }
+        if ((cd === "cd" || cd === "set-location" || cd === "pushd") && w[1]) { dir = shellPath(w[1], dir) ?? resolve(dir, w[1]); continue; }
         // A command handed to another shell as text (`bash -c "git push -f"`, `powershell -Command
         // "..."`) is one quoted word holding spaces: judge it as the command it is.
         for (const inner of w.slice(1).filter((x) => /\s/.test(x) && /\bpush\b/.test(x))) {

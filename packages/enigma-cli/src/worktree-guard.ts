@@ -19,10 +19,10 @@
  * so a commit message, an `echo` or a `grep` that mentions `git worktree add` is never refused.
  */
 
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { repoRootOf } from "./private-values";
 import { isAbsolute, relative, resolve } from "node:path";
-import { commandSegments, programName, words } from "./shell-words";
+import { commandSegments, programName, shellPath, words } from "./shell-words";
 
 /** The `if` filter patterns that make Claude Code spawn the shared guard for a worktree command. */
 export const WORKTREE_PATTERNS = ["*worktree*"];
@@ -38,17 +38,6 @@ const CHANGE_DIR = new Set(["cd", "chdir", "pushd", "set-location", "sl"]);
 
 /** Shells that run a command handed to them as text after `-c`, `-Command` or `/c`. */
 const NESTING_SHELLS = new Set(["bash", "sh", "zsh", "powershell", "pwsh", "cmd"]);
-
-/** A shell path as a native absolute path, or null when it cannot be resolved statically. */
-function toPath(raw: string, base: string): string | null {
-    if (raw === "" || /[$`*?]/.test(raw) || raw.startsWith("(")) return null;
-    let path = raw;
-    if (path === "~" || path.startsWith("~/") || path.startsWith("~\\")) path = homedir() + path.slice(1);
-    // Git Bash and MSYS spell a drive as /c/...; Node on Windows needs C:/...
-    const drive = /^\/([a-zA-Z])(\/|$)/.exec(path);
-    if (drive && process.platform === "win32") path = `${drive[1]!.toUpperCase()}:/${path.slice(3)}`;
-    return isAbsolute(path) ? resolve(path) : resolve(base, path);
-}
 
 /** The directory a `cd`/`Set-Location`/`pushd` moves to: `-Path`/`-LiteralPath` value or first operand. */
 function changeDirTarget(args: string[]): string | undefined {
@@ -97,7 +86,7 @@ export function worktreeAdds(command: string, cwd: string): WorktreeAdd[] {
         const args = all.slice(i + 1);
         if (CHANGE_DIR.has(program)) {
             const raw = changeDirTarget(args);
-            if (raw !== undefined && dir !== null) dir = toPath(raw, dir);
+            if (raw !== undefined && dir !== null) dir = shellPath(raw, dir);
             continue;
         }
         if (NESTING_SHELLS.has(program)) {
@@ -112,14 +101,14 @@ export function worktreeAdds(command: string, cwd: string): WorktreeAdd[] {
         let j = 0;
         for (; j < args.length; j++) {
             const arg = args[j]!;
-            if (arg === "-C") { const next = args[++j]; base = base === null || next === undefined ? null : toPath(next, base); continue; }
+            if (arg === "-C") { const next = args[++j]; base = base === null || next === undefined ? null : shellPath(next, base); continue; }
             if (arg === "-c") { j++; continue; }
             if (!arg.startsWith("-")) break;
         }
         if (args[j] !== "worktree" || args[j + 1] !== "add") continue;
         if (base === null) { out.push({ dir: dir ?? cwd, target: null }); continue; }
         const target = addTarget(args.slice(j + 2));
-        out.push({ dir: base, target: target === undefined ? null : toPath(target, base) });
+        out.push({ dir: base, target: target === undefined ? null : shellPath(target, base) });
     }
     return out;
 }

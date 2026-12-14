@@ -3,6 +3,9 @@
  * dropped, segments split at unquoted separators, words with quotes removed, program names.
  */
 
+import { homedir } from "node:os";
+import { isAbsolute, resolve } from "node:path";
+
 /**
  * The command without heredoc and here-string bodies: they are data written to a file or a
  * pipe (a script, a doc saying "open http://localhost:3000"), never a command that runs.
@@ -45,4 +48,15 @@ export function words(segment: string): string[] {
 /** A path or command word reduced to its program name: `C:\...\chrome.exe` -> `chrome`. */
 export function programName(word: string): string {
     return (word.split(/[\\/]/).pop() ?? word).replace(/\.(?:exe|cmd|bat|ps1)$/i, "").toLowerCase();
+}
+
+/** A shell path as a native absolute path, or null when it cannot be resolved statically. */
+export function shellPath(raw: string, base: string): string | null {
+    if (raw === "" || /[$`*?]/.test(raw) || raw.startsWith("(")) return null;
+    let path = raw;
+    if (path === "~" || path.startsWith("~/") || path.startsWith("~\\")) path = homedir() + path.slice(1);
+    // Git Bash and MSYS spell a drive as /c/...; Node on Windows needs C:/...
+    const drive = /^\/([a-zA-Z])(\/|$)/.exec(path);
+    if (drive && process.platform === "win32") path = `${drive[1]!.toUpperCase()}:/${path.slice(3)}`;
+    return isAbsolute(path) ? resolve(path) : resolve(base, path);
 }

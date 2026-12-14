@@ -97,6 +97,16 @@ test("lets through a plain push, a rewrite of the user's own commits, and a reba
     expect(await pushRefusal("git push --force origin develop", me)).toBe("");
 }, 120_000);
 
+test("follows a Git Bash `cd /c/...` into the repository instead of refusing the push", async () => {
+    const { me } = scenario();
+    commit(me, "me@e.test", "docs.txt", "docs: first");
+    git(me, "me@e.test", "push", "-q", "origin", "develop");
+    git(me, "me@e.test", "commit", "-q", "--amend", "-m", "docs: amended");
+    const bashPath = process.platform === "win32" ? me.replace(/^([A-Za-z]):[\\/]/, (_, d: string) => `/${d.toLowerCase()}/`).replace(/\\/g, "/") : me;
+    expect(await pushRefusal(`cd ${bashPath} && git push --force-with-lease origin develop`, tmpdir())).toBe("");
+    expect(await pushRefusal(`git -C ${bashPath} push --force-with-lease origin develop`, tmpdir())).toBe("");
+}, 120_000);
+
 test("refuses a force push it cannot verify, and --mirror outright", async () => {
     const { me } = scenario();
     expect(await pushRefusal("git push --force nowhere develop", me)).toContain("could not verify");
