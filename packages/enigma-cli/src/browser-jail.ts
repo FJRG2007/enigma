@@ -168,6 +168,29 @@ const ENTRY_PARENT = 32;
 const ENTRY_EXE = 44;
 /** How long an exited member still vouches for a process it started: a detached child is often seen after its parent is gone. */
 const EXITED_MEMBER_GRACE_MS = 10_000;
+/**
+ * How often the jail lists every process on the machine to find escaped ones. A listing costs
+ * ~20 ms of CPU at 1,000 processes (measured: Toolhelp32 21.5 ms, NtQuerySystemInformation 15.6 ms),
+ * so a fixed 120 ms cadence kept a fifth of a core busy per launched agent and per gate agent, idle
+ * or not. A breakaway is started by a session process that just ran, so the jail lists often only
+ * for a while after it saw activity, and seldom otherwise.
+ */
+const ESCAPE_HOT_MS = 10_000;
+const ESCAPE_SWEEP_HOT_MS = 250;
+const ESCAPE_SWEEP_IDLE_MS = 1_500;
+/** How long one Windows process listing serves every jail in this process (the gate daemon runs one per agent). */
+const SHARED_LISTING_MS = 200;
+
+/** Whether the escape sweep is due: soon after the session last did something, seldom when it is quiet. */
+export function escapeSweepDue(now: number, lastSweep: number, lastActivity: number): boolean {
+    return now - lastSweep >= (now - lastActivity < ESCAPE_HOT_MS ? ESCAPE_SWEEP_HOT_MS : ESCAPE_SWEEP_IDLE_MS);
+}
+
+/** One process of a Windows listing. */
+interface ProcessEntry { pid: number; parent: number; exe: string; }
+
+/** The last Windows process listing, shared by every jail in this process. */
+let sharedListing: { at: number; entries: ProcessEntry[]; } | null = null;
 
 /** A Windows environment block: `KEY=value\0` pairs sorted by key, ending in an empty one. */
 export function environmentBlock(env: NodeJS.ProcessEnv): string {
@@ -310,47 +333,65 @@ function windowsJail(ffi: typeof import("bun:ffi"), initialRoot: number | null):
     const message = new Uint32Array(1);
     const key = new BigUint64Array(1);
     const overlapped = new BigUint64Array(1);
-    const drain = (): void => {
+    /** Read the job's messages; true when there was any. */
+    const drain = (): boolean => {
+        let any = false;
         while (k32.GetQueuedCompletionStatus(port, ptr(message), ptr(key), ptr(overlapped), 0)) {
+            any = true;
             const pid = Number(overlapped[0]);
             if (message[0] === JOB_OBJECT_MSG_EXIT_PROCESS || message[0] === JOB_OBJECT_MSG_ABNORMAL_EXIT_PROCESS) members.set(pid, Date.now() + EXITED_MEMBER_GRACE_MS);
             if (message[0] !== JOB_OBJECT_MSG_NEW_PROCESS) continue;
             members.set(pid, Infinity);
             inspect(pid, visible, "closed-visible");
         }
+        return any;
     };
-    /** Processes that broke away from the job: found by a parent that belongs to the session. */
-    const sweepEscaped = (): void => {
+    /** Every process on the machine, reusing a listing another jail here took a moment ago. */
+    const listProcessesNow = (now: number): ProcessEntry[] | null => {
+        if (sharedListing && now - sharedListing.at < SHARED_LISTING_MS) return sharedListing.entries;
         const snapshot = k32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if (snapshot === -1n || snapshot === -1) return;
+        if (snapshot === -1n || snapshot === -1) return null;
         try {
             const entry = new Uint8Array(PROCESS_ENTRY_SIZE);
             const view = new DataView(entry.buffer);
             view.setUint32(0, PROCESS_ENTRY_SIZE, true);
-            const now = Date.now();
-            const seen = new Set<number>();
+            const name = new Uint16Array(entry.buffer, ENTRY_EXE, 260);
+            const entries: ProcessEntry[] = [];
             for (let ok = k32.Process32FirstW(snapshot, ptr(entry)); ok; ok = k32.Process32NextW(snapshot, ptr(entry))) {
-                const pid = view.getUint32(ENTRY_PID, true);
-                const parent = view.getUint32(ENTRY_PARENT, true);
-                seen.add(pid);
-                if (members.has(pid) || (members.get(parent) ?? 0) < now) continue;
-                members.set(pid, Infinity);
-                escaped.add(pid);
-                const name = new Uint16Array(entry.buffer, ENTRY_EXE, 260);
-                const exe = String.fromCharCode(...name.subarray(0, Math.max(0, name.indexOf(0))));
-                if (isBrowserImage(exe)) inspect(pid, visible, "closed-visible");
+                entries.push({ pid: view.getUint32(ENTRY_PID, true), parent: view.getUint32(ENTRY_PARENT, true), exe: String.fromCharCode(...name.subarray(0, Math.max(0, name.indexOf(0)))) });
             }
-            for (const [pid, until] of members) if (pid !== root && (until < now || (escaped.has(pid) && !seen.has(pid)))) { members.delete(pid); escaped.delete(pid); }
+            sharedListing = { at: now, entries };
+            return entries;
         } finally {
             snapshotClose(snapshot);
         }
     };
-    let ticks = 0;
+    let lastActivity = Date.now();
+    let lastSweep = 0;
+    /** Processes that broke away from the job: found by a parent that belongs to the session. */
+    const sweepEscaped = (fresh = false): void => {
+        const now = Date.now();
+        if (fresh) sharedListing = null;
+        const entries = listProcessesNow(now);
+        if (!entries) return;
+        lastSweep = now;
+        const seen = new Set<number>();
+        for (const { pid, parent, exe } of entries) {
+            seen.add(pid);
+            if (members.has(pid) || (members.get(parent) ?? 0) < now) continue;
+            members.set(pid, Infinity);
+            escaped.add(pid);
+            lastActivity = now;
+            if (isBrowserImage(exe)) inspect(pid, visible, "closed-visible");
+        }
+        for (const [pid, until] of members) if (pid !== root && (until < now || (escaped.has(pid) && !seen.has(pid)))) { members.delete(pid); escaped.delete(pid); }
+    };
     // Unref: the watch never keeps a process alive on its own. The job's port every 15 ms (a new
-    // process is caught before it draws), the escaped ones every ~120 ms (a snapshot costs more).
+    // process is caught before it draws; a poll costs under a microsecond), the escaped ones on
+    // the cadence escapeSweepDue sets.
     const timer = setInterval(() => {
-        drain();
-        if (++ticks % 8 === 0) sweepEscaped();
+        if (drain()) lastActivity = Date.now();
+        if (escapeSweepDue(Date.now(), lastSweep, lastActivity)) sweepEscaped();
     }, 15);
     timer.unref?.();
 
@@ -424,7 +465,7 @@ function windowsJail(ffi: typeof import("bun:ffi"), initialRoot: number | null):
         async close(): Promise<void> {
             clearInterval(timer);
             drain();
-            sweepEscaped();
+            sweepEscaped(true);
             const leftBehind = (_: string, commandLine: string): boolean => closedAtExit(commandLine);
             const list = new BigUint64Array(1 + 4096);
             if (k32.QueryInformationJobObject(job, JOB_BASIC_PROCESS_ID_LIST, ptr(list), list.byteLength, null)) {
@@ -507,6 +548,8 @@ function posixJail(ffi: typeof import("bun:ffi") | null, root: number): BrowserJ
     }
     /** Every process of the session seen so far: its command line, and its parent when first seen. */
     const known = new Map<number, { args: string; parent: number; }>();
+    /** When the tree last gained a process: `ps` runs often only for a while after that (escapeSweepDue). */
+    let lastActivity = Date.now();
     const sweep = async (judge: (image: string, commandLine: string) => boolean, action: string): Promise<void> => {
         const rows = await listProcesses();
         if (!rows) return;
@@ -519,7 +562,7 @@ function posixJail(ffi: typeof import("bun:ffi") | null, root: number): BrowserJ
         const tree = descendantsOf([root, ...known.keys()], rows);
         for (const pid of known.keys()) tree.push(byPid.get(pid)!);
         for (const row of tree) {
-            if (!known.has(row.pid)) known.set(row.pid, { args: row.args, parent: row.ppid });
+            if (!known.has(row.pid)) { known.set(row.pid, { args: row.args, parent: row.ppid }); lastActivity = Date.now(); }
             if (row.stat.startsWith("Z")) {
                 // Only one adopted after its parent exited: what this process spawned is the runtime's to wait for.
                 if (reap && row.ppid === process.pid && known.get(row.pid)!.parent !== process.pid) {
@@ -534,8 +577,10 @@ function posixJail(ffi: typeof import("bun:ffi") | null, root: number): BrowserJ
         }
     };
     let running: Promise<void> | null = null;
+    let lastSweep = 0;
     const timer = setInterval(() => {
-        if (running) return;
+        if (running || !escapeSweepDue(Date.now(), lastSweep, lastActivity)) return;
+        lastSweep = Date.now();
         running = sweep((image, commandLine) => isVisibleBrowser(image, commandLine) && headlessWanted(), "closed-visible").finally(() => { running = null; });
     }, 300);
     timer.unref?.();

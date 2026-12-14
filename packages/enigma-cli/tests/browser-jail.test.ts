@@ -248,3 +248,31 @@ test.skipIf(!windowsBun)("on Windows an agent the jail spawns ends when its laun
     try { process.kill(daemon); } catch { /* already gone */ }
     try { process.kill(agentPid); } catch { /* already gone */ }
 }, 60000);
+
+test("the escape sweep runs often right after activity and seldom once the session is quiet", () => {
+    const now = 100_000;
+    expect(browserJail.escapeSweepDue(now, now - 300, now - 1_000)).toBe(true);
+    expect(browserJail.escapeSweepDue(now, now - 100, now - 1_000)).toBe(false);
+    expect(browserJail.escapeSweepDue(now, now - 300, now - 60_000)).toBe(false);
+    expect(browserJail.escapeSweepDue(now, now - 1_600, now - 60_000)).toBe(true);
+});
+
+test.skipIf(!windowsBun)("on Windows a detached browser started after the session went quiet is still closed", async () => {
+    writeFileSync(join(HOME, ".enigma.json"), "{}\n");
+    const dir = join(HOME, "fake-quiet");
+    mkdirSync(dir, { recursive: true });
+    const fake = join(dir, "chrome.exe");
+    copyFileSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "cmd.exe"), fake);
+    const jail = await browserJail.startBrowserJail(process.pid);
+    expect(jail).not.toBeNull();
+    try {
+        await new Promise((resolve) => setTimeout(resolve, 11_000));
+        const loose = spawn(fake, ["/d", "/c", "ping -n 10 127.0.0.1 >nul"], { stdio: "ignore", windowsHide: true, detached: true });
+        const started = Date.now();
+        const code = await new Promise<number | null>((resolve) => loose.on("exit", resolve));
+        expect(code).toBe(1);
+        expect(Date.now() - started).toBeLessThan(5000);
+    } finally {
+        await jail?.close();
+    }
+}, 40000);
