@@ -204,18 +204,24 @@ export class OutdatedDaemonError extends Error {
     }
 }
 
-/** Reports whether the running daemon applies each run's account snapshot. */
-async function daemonHonorsAccounts(paths: Paths): Promise<boolean> {
+/**
+ * The running daemon's health, or null when it does not answer. One call decides both whether
+ * it runs and whether it applies each run's account snapshot: asking twice let a busy daemon
+ * answer the first and time out on the second, and the timeout read as "predates per-run
+ * accounts", refusing every new run of a current daemon.
+ */
+async function daemonHealth(paths: Paths): Promise<{ status: string; accountEnv: boolean; } | null> {
     let client: Client;
     try {
         client = await Client.dial(paths.socket());
     } catch {
-        return false;
+        return null;
     }
     try {
-        return (await client.healthInfo()).accountEnv;
+        const health = await client.healthInfo();
+        return health.status === "ok" ? health : null;
     } catch {
-        return false;
+        return null;
     } finally {
         client.close();
     }
@@ -227,11 +233,12 @@ async function daemonHonorsAccounts(paths: Paths): Promise<boolean> {
  * cancels whatever it is running, so a daemon with active runs is refused instead.
  */
 export async function ensureDaemon(paths: Paths, spawnFn: SpawnDaemon = spawnDetachedDaemon): Promise<void> {
-    if (!(await isDaemonRunning(paths))) {
+    const health = await daemonHealth(paths);
+    if (health === null) {
         await startDaemon(paths, spawnFn);
         return;
     }
-    if (await daemonHonorsAccounts(paths)) return;
+    if (health.accountEnv) return;
     const d = openDb(paths);
     let active: gateDb.Run[];
     try {

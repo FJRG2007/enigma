@@ -99,6 +99,30 @@ test("a daemon that honors accounts is reused as-is", async () => {
     }
 });
 
+// A busy daemon can answer one health call and fail the next; that must never read as outdated.
+test("a current daemon that answers only one health call is reused, not refused as outdated", async () => {
+    const paths = Paths.withRoot(join(ROOT, "busy-current"));
+    paths.ensureDirs();
+    const db = new gateDb.Database(paths.db());
+    const repo = gateDb.insertRepo(db, join(ROOT, "busy-current-repo"), "", "main");
+    gateDb.updateRunStatus(db, gateDb.insertRun(db, repo.id, "feature", "c".repeat(40), "d".repeat(40)).id, "running");
+    db.close();
+    const srv = new Server();
+    let calls = 0;
+    srv.handle(proto.MethodHealth, () => {
+        if (++calls > 1) throw new Error("busy");
+        return { status: "ok", account_env: true };
+    });
+    void srv.serve(paths.socket());
+    try {
+        await Bun.sleep(50);
+        await ensureDaemon(paths, () => { throw new Error("must not start a second daemon"); });
+        expect(calls).toBe(1);
+    } finally {
+        srv.close();
+    }
+});
+
 test("the daemon refuses a push or rerun without the pusher's account", async () => {
     const paths = Paths.withRoot(join(ROOT, "manager"));
     paths.ensureDirs();
