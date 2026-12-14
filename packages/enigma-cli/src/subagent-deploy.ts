@@ -252,7 +252,8 @@ export function applyClaudeSubagentWiring(settingsPath: string): boolean {
 export function applySubagentWiring(): boolean {
     const changed = applyClaudeSubagentWiring(claudeGlobalSettings());
     for (const account of listAccounts("claude")) {
-        if (account.name !== DEFAULT_NAME) try { mirrorSubagentWiring("claude", account.dir); } catch { /* the account is re-synced at its next launch */ }
+        // A dir with no settings.json yet is seeded whole at its first launch, never from here.
+        if (account.name !== DEFAULT_NAME && existsSync(join(account.dir, "settings.json"))) try { mirrorSubagentWiring("claude", account.dir); } catch { /* the account is re-synced at its next launch */ }
     }
     return changed;
 }
