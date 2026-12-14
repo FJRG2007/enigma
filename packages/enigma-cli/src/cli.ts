@@ -2791,7 +2791,9 @@ async function runBranchesCli(positionals: string[], opts: CliOptions): Promise<
         return 0;
     }
 
-    const result = await tidyMod.tidy(dir, { remote, dryRun: opts.dryRun, only, keepCurrent: opts.keepCurrent });
+    let result: Awaited<ReturnType<typeof tidyMod.tidy>>;
+    try { result = await tidyMod.tidy(dir, { remote, dryRun: opts.dryRun, only, keepCurrent: opts.keepCurrent }); }
+    finally { tidyMod.releaseBackgroundTidy(dir); }
     if (result.plan.blocked) { console.error(`Refusing to touch anything: ${result.plan.blocked}.`); return 1; }
     if (opts.dryRun) {
         const ready = result.plan.verdicts.filter((v) => v.tidyable);

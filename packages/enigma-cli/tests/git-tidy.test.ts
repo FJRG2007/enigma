@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, expect, afterAll } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync, existsSync, utimesSync, readdirSync, statSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, existsSync, utimesSync, readdirSync, statSync, readFileSync } from "node:fs";
 
 const HOME = mkdtempSync(join(tmpdir(), "enigma-tidy-home-"));
 process.env.USERPROFILE = HOME;
@@ -529,6 +529,22 @@ test("a background tidy is not claimed again while the previous one still runs",
     expect(claimBackgroundTidy(dir, later)).toBe(false);
     const gone = spawnSync(process.execPath, ["-e", "0"], { windowsHide: true }).pid!;
     writeFileSync(marker, `pid:${gone}`);
+    expect(claimBackgroundTidy(dir, statSync(marker).mtimeMs + 2 * 60 * 60 * 1000)).toBe(true);
+});
+
+// A finished tidy hands its marker back to the throttle, so a process that later reuses its pid
+// never keeps the next tidy from starting; a marker naming another tidy is left alone.
+test("a finished background tidy releases its pid from the marker", async () => {
+    const { claimBackgroundTidy, releaseBackgroundTidy } = await import("../src/git-tidy");
+    const { dir } = repo("claim-release");
+    const now = Date.now();
+    expect(claimBackgroundTidy(dir, now)).toBe(true);
+    const marker = readdirSync(join(HOME, ".enigma", "tidy")).map((f) => join(HOME, ".enigma", "tidy", f)).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0]!;
+    writeFileSync(marker, `pid:${process.pid}`);
+    releaseBackgroundTidy(dir, process.pid + 1, now);
+    expect(readFileSync(marker, "utf8")).toBe(`pid:${process.pid}`);
+    releaseBackgroundTidy(dir, process.pid, now);
+    expect(readFileSync(marker, "utf8")).toBe(String(now));
     expect(claimBackgroundTidy(dir, statSync(marker).mtimeMs + 2 * 60 * 60 * 1000)).toBe(true);
 });
 

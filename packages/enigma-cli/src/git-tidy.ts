@@ -805,6 +805,15 @@ export function claimBackgroundTidy(repoRoot: string, now = Date.now()): boolean
 }
 
 /**
+ * Hand the marker of `repoRoot` back to the hourly throttle once the tidy that `pid` names has
+ * finished, so a later process reusing that pid never reads as a tidy still running.
+ */
+export function releaseBackgroundTidy(repoRoot: string, pid = process.pid, now = Date.now()): void {
+    const marker = tidyMarker(repoRoot);
+    try { if (readFileSync(marker, "utf8").trim() === `pid:${pid}`) writeFileSync(marker, String(now)); } catch { /* no marker: nothing to release */ }
+}
+
+/**
  * Tidy `repoRoot` in a detached child, at most once an hour per repository. Called from the
  * turn-end hook, which already runs every turn: a branch merged outside a gate run (the
  * GitHub button after the run timed out, an agent's own PR, a branch no gate ever saw) is
