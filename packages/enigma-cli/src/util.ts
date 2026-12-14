@@ -26,16 +26,18 @@ export const GATE_ROLE_ENV_VAR = "ENIGMA_GATE";
  * Start this enigma again, detached and silent, with `args` (a hidden `__` command). A compiled
  * binary takes the command directly (every arg goes to the embedded CLI); node or bun on the source
  * entry need the entry path (argv[1]) first. Best-effort: a spawn failure is swallowed, including the
- * async `error` event, which with no listener would rethrow as an uncaught exception.
+ * async `error` event, which with no listener would rethrow as an uncaught exception. Returns the
+ * child's pid, or undefined when it did not start.
  */
-export function spawnSelfDetached(args: string[]): void {
+export function spawnSelfDetached(args: string[]): number | undefined {
     try {
         const exe = basename(process.execPath).toLowerCase();
         const dev = exe === "node" || exe === "node.exe" || exe === "bun" || exe === "bun.exe";
         const child = spawn(process.execPath, dev ? [process.argv[1]!, ...args] : args, { detached: true, stdio: "ignore", windowsHide: true });
         child.on("error", () => { /* the background job just did not start */ });
         child.unref();
-    } catch { /* best-effort */ }
+        return child.pid;
+    } catch { return undefined; /* best-effort */ }
 }
 
 /** True when this process runs inside an agent the gate spawned for a step. */

@@ -14,8 +14,8 @@
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, expect, afterAll } from "bun:test";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync, existsSync, utimesSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, existsSync, utimesSync, readdirSync, statSync } from "node:fs";
 
 const HOME = mkdtempSync(join(tmpdir(), "enigma-tidy-home-"));
 process.env.USERPROFILE = HOME;
@@ -515,6 +515,21 @@ test("a background tidy is claimed once an hour per repository", async () => {
     git(dir, "worktree", "add", "-q", "-b", "side", wt, "main");
     expect(claimBackgroundTidy(dir, now)).toBe(true);
     expect(claimBackgroundTidy(wt, now + 60_000)).toBe(false);
+});
+
+// A tidy that outlasts the hour keeps the next one from starting beside it; a finished one does not.
+test("a background tidy is not claimed again while the previous one still runs", async () => {
+    const { claimBackgroundTidy } = await import("../src/git-tidy");
+    const { dir } = repo("claim-running");
+    const now = Date.now();
+    expect(claimBackgroundTidy(dir, now)).toBe(true);
+    const marker = readdirSync(join(HOME, ".enigma", "tidy")).map((f) => join(HOME, ".enigma", "tidy", f)).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0]!;
+    writeFileSync(marker, `pid:${process.pid}`);
+    const later = statSync(marker).mtimeMs + 2 * 60 * 60 * 1000;
+    expect(claimBackgroundTidy(dir, later)).toBe(false);
+    const gone = spawnSync(process.execPath, ["-e", "0"], { windowsHide: true }).pid!;
+    writeFileSync(marker, `pid:${gone}`);
+    expect(claimBackgroundTidy(dir, statSync(marker).mtimeMs + 2 * 60 * 60 * 1000)).toBe(true);
 });
 
 // A branch that exists only on the remote is deleted there only when it is merged, nothing is in

@@ -22,10 +22,9 @@
  */
 
 import * as git from "./gate/git";
-import { enigmaHome } from "./util";
 import { createHash } from "node:crypto";
-import { spawn } from "node:child_process";
-import { basename, dirname, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { enigmaHome, spawnSelfDetached } from "./util";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 
 /** Branch names never deleted, whatever the containment check says. */
@@ -769,6 +768,19 @@ function sharedRepoKey(repoRoot: string): string {
 
 /** How often a repository is tidied in the background, at most. */
 const BACKGROUND_TIDY_EVERY_MS = 60 * 60 * 1000;
+/** How long the pid in a tidy marker is trusted to still be that tidy, not a reused pid. */
+const TIDY_PID_TRUSTED_MS = 24 * 60 * 60 * 1000;
+
+/** The throttle marker of `repoRoot`, shared by all of its linked worktrees. */
+function tidyMarker(repoRoot: string): string {
+    const key = createHash("sha1").update(sharedRepoKey(repoRoot).toLowerCase()).digest("hex").slice(0, 16);
+    return join(enigmaHome(), ".enigma", "tidy", key);
+}
+
+/** Whether `pid` is a running process. */
+function processAlive(pid: number): boolean {
+    try { process.kill(pid, 0); return true; } catch (err) { return (err as NodeJS.ErrnoException).code === "EPERM"; }
+}
 
 /**
  * Whether `repoRoot` is due a background tidy, claiming the slot when it is. The marker is
@@ -776,11 +788,14 @@ const BACKGROUND_TIDY_EVERY_MS = 60 * 60 * 1000;
  * than one per turn; a marker dated in the future (a clock change) counts as expired.
  */
 export function claimBackgroundTidy(repoRoot: string, now = Date.now()): boolean {
-    const key = createHash("sha1").update(sharedRepoKey(repoRoot).toLowerCase()).digest("hex").slice(0, 16);
-    const marker = join(enigmaHome(), ".enigma", "tidy", key);
+    const marker = tidyMarker(repoRoot);
     try {
         const age = now - statSync(marker).mtimeMs;
         if (age >= 0 && age < BACKGROUND_TIDY_EVERY_MS) return false;
+        // A tidy of a repository with hundreds of branches can outlast the hour on a loaded
+        // machine; starting another beside it is how five of them came to run on one repository.
+        const running = /^pid:(\d+)$/.exec(readFileSync(marker, "utf8").trim());
+        if (running && age < TIDY_PID_TRUSTED_MS && processAlive(Number(running[1]))) return false;
     } catch { /* never tidied: due now */ }
     try {
         mkdirSync(dirname(marker), { recursive: true });
@@ -800,16 +815,9 @@ export function claimBackgroundTidy(repoRoot: string, now = Date.now()): boolean
 export function scheduleBackgroundTidy(repoRoot: string, enabled: boolean): void {
     // ENIGMA_NO_BACKGROUND_TIDY turns it off for one process (a test suite driving the hook).
     if (!enabled || !repoRoot || process.env.ENIGMA_NO_BACKGROUND_TIDY || !claimBackgroundTidy(repoRoot)) return;
-    try {
-        // A compiled binary takes the command directly; node/bun on the source entry need the
-        // entry path first (the same dispatch ci-watch.ts documents).
-        const exe = basename(process.execPath).toLowerCase();
-        const dev = exe === "node" || exe === "node.exe" || exe === "bun" || exe === "bun.exe";
-        const args = ["branches", "tidy", "--keep-current", "--cwd", repoRoot];
-        const child = spawn(process.execPath, dev ? [process.argv[1]!, ...args] : args, { detached: true, stdio: "ignore", windowsHide: true });
-        child.on("error", () => { /* the cleanup just did not run this hour */ });
-        child.unref();
-    } catch { /* a convenience; a hook must never fail the turn over it */ }
+    const pid = spawnSelfDetached(["branches", "tidy", "--keep-current", "--cwd", repoRoot]);
+    // The pid keeps the next claim from starting a second tidy while this one still runs.
+    if (pid) try { writeFileSync(tidyMarker(repoRoot), `pid:${pid}`); } catch { /* the hourly throttle still holds */ }
 }
 
 /**
