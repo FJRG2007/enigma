@@ -30,6 +30,7 @@ import {
 } from "../config";
 import {
     type DaemonPIDFile,
+    processRunning,
     processStartTime,
     reapOrphanedServers,
     readDaemonPIDFileData
@@ -110,6 +111,57 @@ export function runWithResources(p: Paths, d: gateDb.Database): Promise<void> {
 
 /** Starts the daemon with optional step-factory override (for testing). */
 export async function runWithOptions(p: Paths, d: gateDb.Database, stepFactory?: StepFactory): Promise<void> {
+    // Recovery fails every active run and deletes every worktree, so it must never run beside a
+    // live daemon: a second one started while the first was still recovering (no socket yet, so
+    // the CLI saw "not running") wiped the first one's runs and only then hit EADDRINUSE.
+    const pidRecord = currentDaemonPIDRecord();
+    const lockPath = p.daemonLock();
+    if (!acquireDaemonLock(lockPath, pidRecord)) {
+        log.warn("another gate daemon is running or starting; exiting without touching its runs", "lock", lockPath);
+        return;
+    }
+    try {
+        await runLocked(p, d, pidRecord, stepFactory);
+    } finally {
+        if (stillOwnsPIDFile(lockPath, pidRecord)) removeQuietly(lockPath);
+    }
+}
+
+/**
+ * How far a lock holder's recorded start may be from its real one and still be the same process.
+ * Loose on purpose: the record can be the runtime's own estimate, seconds off on a loaded machine,
+ * and a wrong takeover costs the holder's runs while a wrong refusal costs one start.
+ */
+const LOCK_START_TOLERANCE_MS = 60_000;
+
+/**
+ * Takes the daemon lock: a file created exclusively, holding this process's pid record. A lock
+ * whose holder is gone, or whose pid now belongs to a process started at another time, is
+ * taken over; one whose holder cannot be checked is left alone, since the cost of a wrong
+ * takeover is someone's runs. False when another daemon holds it.
+ */
+export function acquireDaemonLock(path: string, record: DaemonPIDFile): boolean {
+    const payload = JSON.stringify({ pid: record.pid, ...(record.startedAt ? { started_at: record.startedAt.toISOString() } : {}) });
+    for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+            writeFileSync(path, payload, { flag: "wx", mode: 0o644 });
+            return true;
+        } catch (err) {
+            if ((err as NodeJS.ErrnoException).code !== "EEXIST") return true; // unlockable dir: run as before
+        }
+        let holder: DaemonPIDFile | null = null;
+        try { holder = readDaemonPIDFileData(readFileSync(path, "utf8")); } catch { /* unreadable: stale */ }
+        if (holder && holder.pid !== record.pid && processRunning(holder.pid) !== false) {
+            const started = holder.startedAt ? processStartTime(holder.pid) : null;
+            if (!holder.startedAt || started === null || Math.abs(started.getTime() - holder.startedAt.getTime()) < LOCK_START_TOLERANCE_MS) return false;
+        }
+        removeQuietly(path);
+    }
+    return false;
+}
+
+/** The daemon body, run while holding the daemon lock. */
+async function runLocked(p: Paths, d: gateDb.Database, pidRecord: DaemonPIDFile, stepFactory?: StepFactory): Promise<void> {
     await recoverOnStartup(d, p);
 
     // Point the agent package at our PID dir so managed servers we spawn leave
@@ -132,7 +184,6 @@ export async function runWithOptions(p: Paths, d: gateDb.Database, stepFactory?:
         registerHandlers(srv, mgr, d, () => doShutdown("ipc request"));
 
         const pidPath = p.pidFile();
-        const pidRecord = currentDaemonPIDRecord();
         writeDaemonPIDFile(pidPath, pidRecord);
 
         const onSignal = (sig: NodeJS.Signals): void => doShutdown(sig);

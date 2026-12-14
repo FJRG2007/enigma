@@ -150,6 +150,16 @@ function gateDaemonArgv(): string[] {
     return [];
 }
 
+/** Whether a live daemon other than `pid` holds the daemon lock. */
+function lockHeldByOther(paths: Paths, pid: number): boolean {
+    try {
+        const holder = readDaemonPIDFile(paths.daemonLock()).pid;
+        return holder !== pid && processRunning(holder) === true;
+    } catch {
+        return false;
+    }
+}
+
 /**
  * Waits for the daemon to answer health checks. On timeout, kills the spawned
  * child (when its PID is known) so it cannot race later rollback work.
@@ -162,7 +172,9 @@ async function waitForDaemonStart(paths: Paths, pid?: number): Promise<void> {
         // A child that has already exited is never going to answer. Saying so immediately, with
         // the log that holds the reason, beats spending the rest of the window on a dead process
         // and then blaming the clock for it - which is what the timeout message used to do.
-        if (pid !== undefined && pid > 0 && processRunning(pid) === false) {
+        // Unless it left because another daemon holds the lock and is still recovering: that one
+        // is the daemon to wait for.
+        if (pid !== undefined && pid > 0 && processRunning(pid) === false && !lockHeldByOther(paths, pid)) {
             throw new Error(`the gate daemon exited while starting up. Its log says why: ${paths.daemonLog()}`);
         }
         await sleep(startPollInterval());

@@ -44,6 +44,11 @@ export class Paths {
         return join(this.rootDir, "daemon.pid");
     }
 
+    /** Held by the one daemon allowed to recover and serve; see acquireDaemonLock. */
+    daemonLock(): string {
+        return join(this.rootDir, "daemon.pid.lock");
+    }
+
     configFile(): string {
         return join(this.rootDir, "config.yaml");
     }
