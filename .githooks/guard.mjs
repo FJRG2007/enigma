@@ -260,7 +260,10 @@ function extractValues(text, kinds = ["host", "ip", "email"]) {
       const labels = host.split(".");
       if (/^\d+$/.test(labels[labels.length - 2] ?? "")) continue;
       const before = withoutEmails.slice(Math.max(0, m.index - 2), m.index);
-      const isLink = before === "//" || before === "\\\\" || before === "\\/";
+      const slashes = /\\+$/.exec(withoutEmails.slice(Math.max(0, m.index - 16), m.index))?.[0].length ?? 0;
+      const uncStart = m.index - slashes - 1;
+      const isUnc = slashes >= 2 && (uncStart < 0 || /[\s"'`(<]/.test(withoutEmails[uncStart]));
+      const isLink = before === "//" || isUnc || withoutEmails.slice(Math.max(0, m.index - 4), m.index) === "\\/\\/";
       if (!isLink && /[\\/]$/.test(before)) continue;
       if (labels.length === 2 && FILE_EXTENSION_TLDS.has(labels[1])) {
         if (!isLink) continue;
