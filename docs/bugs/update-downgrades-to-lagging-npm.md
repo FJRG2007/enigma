@@ -18,3 +18,17 @@ Covered by `packages/enigma-cli/tests/update-channels.test.ts`, which includes t
 
 - An update run before the release assets are up still installs nothing new; it no longer downgrades, but it has to be run again once the release is complete.
 - The standalone (GitHub-release) install path was never affected: it reads only the release.
+
+## Follow-up (2026-12-14): an old npm install shadows a fresh standalone install
+
+**Symptom.** Right after `curl ... install.sh | sh` installed 1.90.4, `enigma --version` printed 1.72.2, offered `npm i -g enigma-cli@latest` (which reinstalls 1.72.2), and crashed with `EPIPE: broken pipe, write` in the update prompt.
+
+**Cause.** Three separate defects:
+
+- An npm-global enigma-cli 1.72.2 sat in a folder earlier on PATH. On Windows the Machine PATH (nvm4w, `Program Files\nodejs`) always precedes the user PATH the installer edits, so the standalone install never ran. Both installers only printed a one-line "note".
+- The update notice and every manual fallback named `npm i -g enigma-cli@latest`, which is a downgrade while the registry is stuck.
+- The EPIPE belongs to 1.72.2 alone: it bundled `@clack/core` 0.3.5, whose prompt hands readline a `tty.WriteStream(0)` with an overridden `_write`, and Bun 1.4 on Windows bypasses that override and writes to the console input handle (oven-sh/bun#46030). `@clack/core` 0.5.0, bundled since, uses a plain `Writable` and is not affected.
+
+**Fix.** `scripts/install.sh` (`update_other_installs`) and `scripts/install.ps1` (`Update-OtherInstalls`) update every npm-global enigma-cli on PATH to the version just installed, from the same verified tarball, and name any install they cannot update with the `npm uninstall` command to remove it. The notice says `enigma update` on both install methods (it picks the newest channel), and the manual npm fallback is the release tarball URL. Covered by `packages/enigma-cli/tests/install-script-other-installs.test.ts` and `update-runtimes.test.ts`.
+
+**Not covered.** An already-installed 1.72.2 still shows its own notice until it is replaced, which the installers now do.

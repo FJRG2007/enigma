@@ -60,5 +60,6 @@ test("only an older install is updated, and a failed update says how to finish i
     expect(updateRuntimeInstalls("1.63.5", [install("1.63.5"), install("1.64.0")])).toEqual([]);
     const [line] = updateRuntimeInstalls("1.63.5", [install("1.56.1")]);
     expect(line).toContain("still enigma-cli 1.56.1");
-    expect(line).toContain("npm i -g enigma-cli@latest");
+    expect(line).toContain("npm i -g https://github.com/FJRG2007/enigma/releases/latest/download/enigma-cli.tgz");
+    expect(line).not.toContain("enigma-cli@latest");
 });

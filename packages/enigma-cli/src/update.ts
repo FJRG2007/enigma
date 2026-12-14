@@ -18,9 +18,14 @@ import { isNewer, readJson, isOffline, enigmaHome, shellArgs } from "./util";
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 
 const REGISTRY_URL = "https://registry.npmjs.org/enigma-cli/latest";
-const UPDATE_COMMAND = "npm i -g enigma-cli@latest";
-/** What to tell the user to run: a standalone install updates itself, an npm one through npm. */
-const updateCommand = (): string => (release.installMethod() === "standalone" ? "enigma update" : UPDATE_COMMAND);
+/**
+ * The manual npm command for when `enigma update` cannot run: the GitHub release tarball, never
+ * `enigma-cli@latest`. npm's "latest" has been stuck on 1.72.2 since the npm account was suspended
+ * (2026-11-21), so the registry command told users to DOWNGRADE (docs/bugs/update-downgrades-to-lagging-npm.md).
+ */
+const UPDATE_COMMAND = "npm i -g https://github.com/FJRG2007/enigma/releases/latest/download/enigma-cli.tgz";
+/** What the notice tells the user to run: `enigma update` picks the newest channel on both install methods. */
+const NOTICE_COMMAND = "enigma update";
 // Resolved per call, never at module load (see accounts.ts registryPath): a constant froze
 // to the first importer's home, which in a shared test process can be the real one.
 const cacheFile = (): string => join(enigmaHome(), ".enigma-update-check.json");
@@ -137,7 +142,7 @@ function paint(text: string, code: string): string {
 function renderUpdateBox(current: string, latest: string): string {
     const lines = [
         { text: `Update available  ${current} -> ${latest}`, color: "1;33" },
-        { text: `Run ${updateCommand()} to update`, color: "36" },
+        { text: `Run ${NOTICE_COMMAND} to update`, color: "36" },
     ];
     const width = Math.max(...lines.map((l) => l.text.length));
     const border = `+${"-".repeat(width + 4)}+`;
@@ -326,7 +331,7 @@ export async function runUpdate(current?: string): Promise<boolean> {
             console.log("Updated to the latest enigma-cli.");
             return true;
         }
-        console.log(`Update did not complete. Run '${UPDATE_COMMAND}' manually, or install the tarball from https://github.com/FJRG2007/enigma/releases/latest.`);
+        console.log(`Update did not complete. Run '${UPDATE_COMMAND}' manually.`);
     } catch {
         console.log(`Could not run the update. Run '${UPDATE_COMMAND}' manually.`);
     }
@@ -513,7 +518,7 @@ export async function notifyUpdate(current: string, interactive: boolean): Promi
         if (!latest || !isNewer(latest, current)) return;
         process.stdout.write(`\n${renderUpdateBox(current, latest)}\n`);
         if (!interactive) return;
-        const ok = await p.confirm({ message: `Update now with ${updateCommand()}?`, initialValue: true });
+        const ok = await p.confirm({ message: `Update now with ${NOTICE_COMMAND}?`, initialValue: true });
         if (p.isCancel(ok) || !ok) return;
         await runUpdate(current);
     } catch {

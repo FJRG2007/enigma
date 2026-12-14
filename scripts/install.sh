@@ -124,6 +124,42 @@ verify() {
 # Quote $1 for a single-quoted sh string.
 sh_quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 
+# Bring every npm-global enigma-cli on PATH to version $2, from the verified tarball $1, skipping
+# this install's own command folder $3. npm's registry has been stuck on 1.72.2, so an old npm
+# install earlier on PATH kept answering `enigma` and offered to "update" back to 1.72.2. One it
+# cannot update is named, with how to remove it.
+update_other_installs() {
+  manifest_version() { grep -o '"version"[[:space:]]*:[[:space:]]*"[^"]*"' "$1" | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/'; }
+  command -v npm >/dev/null 2>&1 || return 0
+  seen=":"
+  old_ifs="$IFS"
+  IFS=:
+  for dir in $PATH; do
+    IFS="$old_ifs"
+    [ -n "$dir" ] && [ "$dir" != "$3" ] && [ -f "$dir/enigma" ] || continue
+    case "$seen" in *":$dir:"*) continue ;; esac
+    seen="$seen$dir:"
+    # Windows npm puts the package beside its shims; Unix npm under <prefix>/lib.
+    if [ -f "$dir/node_modules/enigma-cli/package.json" ]; then npm_prefix="$dir"
+    elif [ -f "$(dirname "$dir")/lib/node_modules/enigma-cli/package.json" ]; then npm_prefix="$(dirname "$dir")"
+    else
+      say "another 'enigma' is on PATH in $dir and may run instead of this install."
+      continue
+    fi
+    manifest="$npm_prefix/node_modules/enigma-cli/package.json"
+    [ -f "$manifest" ] || manifest="$npm_prefix/lib/node_modules/enigma-cli/package.json"
+    other="$(manifest_version "$manifest")"
+    [ "$other" = "$2" ] && continue
+    say "updating the npm install in $npm_prefix (enigma-cli $other -> $2)..."
+    npm install -g "$1" --prefix "$npm_prefix" >/dev/null || true
+    other="$(manifest_version "$manifest")"
+    if [ "$other" != "$2" ]; then
+      say "$npm_prefix still has enigma-cli $other and may run instead of $2. Remove it: npm uninstall -g enigma-cli --prefix '$npm_prefix'"
+    fi
+  done
+  IFS="$old_ifs"
+}
+
 install_standalone() {
   case "$(uname -s)" in
     Linux) os=linux ;;
@@ -243,10 +279,7 @@ EOF
       echo "  export PATH=\"$path_bindir:\$PATH\""
       ;;
   esac
-  found="$(command -v enigma 2>/dev/null || true)"
-  if [ -n "$found" ] && [ "$found" != "$path_bindir/enigma" ]; then
-    say "note: 'enigma' on this PATH resolves to $found (another install), which runs first."
-  fi
+  update_other_installs "$tmp/$cli_asset" "$version" "$path_bindir"
   setup "$bindir/enigma" "$@"
 }
 

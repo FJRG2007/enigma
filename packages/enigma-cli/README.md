@@ -30,8 +30,10 @@ Or one-shot through npm, no global install, no prompts - deploy the skills to ev
 supported agent at user level:
 
 ```bash
-npx enigma-cli@latest install --all --yes
+npx --yes --package=https://github.com/FJRG2007/enigma/releases/latest/download/enigma-cli.tgz enigma install --all --yes
 ```
+
+This runs the latest GitHub release; the npm registry's `enigma-cli` lags behind it.
 
 That first install is the only one you ever need to run by hand: afterwards,
 launching a tool through enigma (e.g. `enigma claude`) auto-syncs the deployed

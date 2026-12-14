@@ -57,6 +57,28 @@
         if ($LASTEXITCODE -ne 0) { Write-Host "enigma: 'enigma install' exited $LASTEXITCODE."; $state.ok = $false }
     }
 
+    # Bring every npm-global enigma-cli on PATH to the version just installed, from the verified
+    # tarball ($tgz). npm's registry has been stuck on 1.72.2, and a folder on the Machine PATH (nvm4w,
+    # Program Files\nodejs) always precedes the user PATH this installer edits, so an old npm install
+    # kept answering `enigma` and offered to "update" back to 1.72.2. One it cannot update is named.
+    function Update-OtherInstalls([string] $tgz, [string] $version, [string] $bindir) {
+        $dirs = @(Get-Command enigma -All -CommandType Application, ExternalScript -ErrorAction SilentlyContinue |
+            ForEach-Object { Split-Path -Parent $_.Source } | Where-Object { $_ -and $_ -ne $bindir } | Select-Object -Unique)
+        foreach ($dir in $dirs) {
+            $manifest = Join-Path $dir "node_modules\enigma-cli\package.json"
+            $other = $null
+            try { $other = (Get-Content -LiteralPath $manifest -Raw -ErrorAction Stop | ConvertFrom-Json).version } catch {}
+            if (-not $other) { Write-Host "enigma: another 'enigma' is on PATH in $dir and may run instead of this install."; continue }
+            if ($other -eq $version) { continue }
+            Write-Host "enigma: updating the npm install in $dir (enigma-cli $other -> $version)..."
+            cmd /c "npm install -g `"$tgz`" --prefix `"$dir`" >NUL"
+            try { $other = (Get-Content -LiteralPath $manifest -Raw -ErrorAction Stop | ConvertFrom-Json).version } catch {}
+            if ($other -ne $version) {
+                Write-Host "enigma: $dir still has enigma-cli $other and may run instead of $version. Close any running enigma and remove it: npm uninstall -g enigma-cli --prefix `"$dir`""
+            }
+        }
+    }
+
     function Install-Npm {
         if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
             Write-Host "enigma: npm not found. Install Node.js first (https://nodejs.org), or drop ENIGMA_INSTALL=npm to install without it."
@@ -206,6 +228,7 @@
             $shimPath = Join-Path $bindir "enigma.cmd"
             [IO.File]::WriteAllText($shimPath, "$shim`r`n", [Text.Encoding]::ASCII)
             Write-Host "enigma: installed enigma-cli $version to $dest"
+            if (Get-Command npm -ErrorAction SilentlyContinue) { Update-OtherInstalls $tgz $version $bindir }
         } catch {
             Write-Host "enigma: $($_.Exception.Message)"
             $state.ok = $false
