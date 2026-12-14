@@ -140,9 +140,12 @@ export function extractValues(text: string, kinds: PrivateValueKind[] = ["host",
             // `Checker$1.run`, `step2.app`: a name whose registrable label is only digits is code, not a site.
             const labels = host.split(".");
             if (/^\d+$/.test(labels[labels.length - 2] ?? "")) continue;
-            // A path segment (`scripts/deploy.sh`, `https://host/a/b.io`) is a file; only `//` (or a UNC `\\`, a JSON-escaped `\/`) comes before a host.
+            // A path segment (`scripts/deploy.sh`, `https://host/a/b.io`) is a file; only `//` (or a UNC `\\` opening a word, a JSON-escaped `\/\/`) comes before a host.
             const before = withoutEmails.slice(Math.max(0, m.index! - 2), m.index);
-            const isLink = before === "//" || before === "\\\\" || before === "\\/";
+            const slashes = /\\+$/.exec(withoutEmails.slice(Math.max(0, m.index! - 16), m.index))?.[0].length ?? 0;
+            const uncStart = m.index! - slashes - 1;
+            const isUnc = slashes >= 2 && (uncStart < 0 || /[\s"'`(<]/.test(withoutEmails[uncStart]!));
+            const isLink = before === "//" || isUnc || withoutEmails.slice(Math.max(0, m.index! - 4), m.index) === "\\/\\/";
             if (!isLink && /[\\/]$/.test(before)) continue;
             if (labels.length === 2 && FILE_EXTENSION_TLDS.has(labels[1]!)) {
                 if (!isLink) continue;

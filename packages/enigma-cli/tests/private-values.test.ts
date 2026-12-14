@@ -83,6 +83,11 @@ test("a host learned from a link survives the read-time re-check, and UNC and es
     writeFileSync(path, JSON.stringify({ values: [] }));
 });
 
+test("an escaped Windows or JSON path segment is a file, not a linked host", () => {
+    const found = pv.extractValues("run \"C:\\\\Users\\\\me\\\\scripts\\\\install.sh\" then {\"file\":\"scripts\\/deploy.sh\"} and \\\\\\\\fileserver.sh", ["host"]);
+    expect(found).toEqual([{ value: "fileserver.sh", kind: "host", link: true }]);
+});
+
 test("a learned value blocks other repositories and stays allowed where it is already public", () => {
     const own = repo("own", { "src/api.ts": "export const BASE = \"https://shop.acme-widgets.io\";\n" });
     const other = repo("other", { "README.md": "# other\n" });

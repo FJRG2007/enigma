@@ -228,7 +228,10 @@
             $shimPath = Join-Path $bindir "enigma.cmd"
             [IO.File]::WriteAllText($shimPath, "$shim`r`n", [Text.Encoding]::ASCII)
             Write-Host "enigma: installed enigma-cli $version to $dest"
-            if (Get-Command npm -ErrorAction SilentlyContinue) { Update-OtherInstalls $tgz $version $bindir }
+            if (Get-Command npm.cmd -ErrorAction SilentlyContinue) {
+                try { Update-OtherInstalls $tgz $version $bindir }
+                catch { Write-Host "enigma: could not update other enigma installs on PATH: $($_.Exception.Message)" }
+            }
         } catch {
             Write-Host "enigma: $($_.Exception.Message)"
             $state.ok = $false
