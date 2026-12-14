@@ -5,7 +5,8 @@
 
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { spawn } from "node:child_process";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { existsSync, statSync, readFileSync, readdirSync } from "node:fs";
 
 /** True if `pth` exists and is a directory. */
@@ -20,6 +21,22 @@ export function isDir(pth: string): boolean {
  * removed, or inherited, so nothing security-relevant may depend on it.
  */
 export const GATE_ROLE_ENV_VAR = "ENIGMA_GATE";
+
+/**
+ * Start this enigma again, detached and silent, with `args` (a hidden `__` command). A compiled
+ * binary takes the command directly (every arg goes to the embedded CLI); node or bun on the source
+ * entry need the entry path (argv[1]) first. Best-effort: a spawn failure is swallowed, including the
+ * async `error` event, which with no listener would rethrow as an uncaught exception.
+ */
+export function spawnSelfDetached(args: string[]): void {
+    try {
+        const exe = basename(process.execPath).toLowerCase();
+        const dev = exe === "node" || exe === "node.exe" || exe === "bun" || exe === "bun.exe";
+        const child = spawn(process.execPath, dev ? [process.argv[1]!, ...args] : args, { detached: true, stdio: "ignore", windowsHide: true });
+        child.on("error", () => { /* the background job just did not start */ });
+        child.unref();
+    } catch { /* best-effort */ }
+}
 
 /** True when this process runs inside an agent the gate spawned for a step. */
 export function isGateAgentRun(): boolean {
@@ -105,9 +122,21 @@ export function resolveBinIn(bin: string, dirs: string[]): string | null {
  * need to spawn it correctly.
  */
 export function resolveBin(bin: string): string | null {
-    const dirs = (process.env.PATH || process.env.Path || "").split(sep === "\\" ? ";" : ":").filter(Boolean);
-    return resolveBinIn(bin, dirs);
+    const path = process.env.PATH || process.env.Path || "";
+    const key = `${bin}\0${path}`;
+    const hit = resolvedBins.get(key);
+    if (hit && existsSync(hit)) return hit;
+    const found = resolveBinIn(bin, path.split(sep === "\\" ? ";" : ":").filter(Boolean));
+    if (found) resolvedBins.set(key, found);
+    return found;
 }
+
+/**
+ * resolveBin's hits for this process, keyed by name and PATH. A miss probes every PATH folder with
+ * every PATHEXT extension (~560 stats here), and one launch resolved the same names about ten times.
+ * Only hits are kept, re-checked before use, so a tool installed mid-process is still found.
+ */
+const resolvedBins = new Map<string, string>();
 
 /** Is an executable named `bin` resolvable on the user's PATH? (cross-platform, no spawn) */
 export function isOnPath(bin: string): boolean {

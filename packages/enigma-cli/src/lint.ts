@@ -28,13 +28,13 @@
  */
 
 import { kimiHome } from "./kimi";
+import { join, dirname } from "node:path";
 import * as release from "./release-fetch";
-import { isDir, isOffline, enigmaHome } from "./util";
 import { applyKimiHook } from "./kimi-hooks";
-import { join, dirname, basename } from "node:path";
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { readConfig, setEnigmaToggle } from "./config";
 import { applyClaudePostEditHook } from "./post-edit-deploy";
+import { isDir, isOffline, enigmaHome, spawnSelfDetached } from "./util";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 /**
@@ -117,19 +117,7 @@ export function refreshLinterPkg(): void {
  */
 export function spawnLinterInstall(): void {
     if (isLinterInstalled() || isOffline()) return;
-    try {
-        // Same runtime dispatch as the update-check child: a compiled binary takes the
-        // hidden command directly (every arg goes to the embedded CLI); node/bun on the
-        // source entry need the entry path (argv[1]) before the command.
-        const exe = basename(process.execPath).toLowerCase();
-        const dev = exe === "node" || exe === "node.exe" || exe === "bun" || exe === "bun.exe";
-        const args = dev ? [process.argv[1]!, "__lint-install"] : ["__lint-install"];
-        const child = spawn(process.execPath, args, { detached: true, stdio: "ignore", windowsHide: true });
-        // A spawn failure surfaces as an async `error` event; with no listener the child
-        // rethrows it as an uncaught exception, which this try/catch cannot intercept.
-        child.on("error", () => { /* the linter install just did not start */ });
-        child.unref();
-    } catch { /* best-effort */ }
+    spawnSelfDetached(["__lint-install"]);
 }
 
 /** Write (idempotently) the shared runner script that both agents invoke. */

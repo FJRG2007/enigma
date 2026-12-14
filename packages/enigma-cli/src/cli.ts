@@ -13,7 +13,7 @@ import * as updater from "./update";
 import { RELAY_HELP } from "./relay";
 import * as skillsMod from "./skills";
 import { parseSkipParts } from "./install-parts";
-import { isDir, isNewer, readJson } from "./util";
+import { isDir, isNewer, readJson, spawnSelfDetached } from "./util";
 import { fileURLToPath } from "node:url";
 import type { IssueKind } from "./issue";
 import { discoverAgents } from "./agents";
@@ -1103,6 +1103,9 @@ function printQaHelp(): void {
  * skills/memory/bypass); refreshes respect the toggle. Never blocks the launch:
  * any sync error is reported and ignored.
  */
+/** How long after a launch its background session mirror and recall capture start. */
+const LAUNCH_SYNC_DELAY_MS = 2000;
+
 function syncForLaunch(tool: string, account: string): void {
     // One read for the whole launch: readConfig re-merges both config files on every call, and the
     // three decisions below belong to the same snapshot.
@@ -1120,25 +1123,26 @@ function syncForLaunch(tool: string, account: string): void {
     } catch (err) {
         console.error(`enigma: skill auto-sync failed (${(err as Error).message}); launching anyway.`);
     }
-    // Capture session memory in the background (opt-in) so recall stays fresh without a manual
-    // sync - the automatic-ingestion role. Deferred so it never delays the launch; silent and
-    // best-effort. syncRecall is incremental, so repeat launches are cheap.
-    if (cfg.recall) {
-        setTimeout(() => {
-            import("./recall")
-                .then(async (r) => { try { r.syncRecall(); await r.enrichRecall(); } catch { /* best-effort */ } })
-                .catch(() => { /* recall unavailable */ });
-        }, 0);
-    }
-    // Mirror session transcripts across this tool's accounts (default on) so a conversation
-    // started under one account can be resumed from another. Deferred like recall so it never
-    // delays the launch, and incremental: once the accounts agree it is a directory walk.
+    // Mirror session transcripts across this tool's accounts (default on), so a conversation
+    // started under one account can be resumed from another, and capture session memory (opt-in),
+    // so recall stays fresh without a manual sync. Both run in a detached process: a deferred
+    // timer here still ran them on this thread at the launch's first await, which held the tool's
+    // start back by seconds (measured: the mirror walk alone took 6.7 s at steady state, recall
+    // 3 s) and then kept the in-process measuring proxy from answering while it worked. Started a
+    // moment after the tool, since even creating the process costs ~0.4 s on a loaded Windows
+    // machine; a tool that exits sooner (`--version`) skips it, and the next launch catches up.
+    if (cfg.shareSessions || cfg.recall) setTimeout(() => spawnSelfDetached(["__launch-sync", tool]), LAUNCH_SYNC_DELAY_MS);
+}
+
+/** The background half of a tool launch: the session mirror, then recall capture, each per its toggle. */
+async function runLaunchSync(tool: string): Promise<void> {
+    if (!acct.isToolName(tool)) return;
+    const cfg = readConfig().config;
     if (cfg.shareSessions) {
-        setTimeout(() => {
-            import("./session-share")
-                .then((s) => { try { s.syncSessions(tool); } catch { /* best-effort */ } })
-                .catch(() => { /* session sharing unavailable */ });
-        }, 0);
+        try { (await import("./session-share")).syncSessions(tool); } catch { /* best-effort */ }
+    }
+    if (cfg.recall) {
+        try { const r = await import("./recall"); r.syncRecall(); await r.enrichRecall(); } catch { /* best-effort */ }
     }
 }
 
@@ -3233,6 +3237,10 @@ export async function run(argv: string[]): Promise<void> {
     // update check re-invokes the compiled binary with this argv (a Bun-compiled
     // executable cannot run `node -e` scripts). Silent by contract.
     if (argv[0] === "__update-check") { await updater.performUpdateCheck(); return; }
+    // Hidden: the session mirror and recall capture a tool launch starts in the background
+    // (syncForLaunch). Silent and best-effort; each step is incremental, so a run that finds the
+    // accounts in agreement is a directory walk.
+    if (argv[0] === "__launch-sync") { await runLaunchSync(argv[1] ?? ""); return; }
     // Hidden: the detached background linter install kicked off when auto-lint is
     // enabled (spawnLinterInstall). Silent, best-effort; the runner self-heals.
     if (argv[0] === "__lint-install") { ensureLinterInstalled(); return; }
