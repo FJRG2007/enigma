@@ -71,6 +71,18 @@ test("a script name learned as a host before the file rule existed no longer cou
     writeFileSync(path, JSON.stringify({ values: [] }));
 });
 
+test("a host learned from a link survives the read-time re-check, and UNC and escaped links count as links", () => {
+    const path = pv.privateValuesPath();
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, JSON.stringify({ values: [] }));
+    const found = pv.extractValues("docs at https://acme-tools.sh, share \\\\fileserver.corp-acme.io\\share, config {\"url\":\"https:\\/\\/shop.acme-widgets.io\"}", ["host"]);
+    expect(found.map((f) => f.value).sort()).toEqual(["acme-tools.sh", "fileserver.corp-acme.io", "shop.acme-widgets.io"]);
+    expect(found.find((f) => f.value === "acme-tools.sh")?.link).toBe(true);
+    pv.rememberValues(found);
+    expect(pv.readPrivateValues().map((v) => v.value).sort()).toEqual(["acme-tools.sh", "fileserver.corp-acme.io", "shop.acme-widgets.io"]);
+    writeFileSync(path, JSON.stringify({ values: [] }));
+});
+
 test("a learned value blocks other repositories and stays allowed where it is already public", () => {
     const own = repo("own", { "src/api.ts": "export const BASE = \"https://shop.acme-widgets.io\";\n" });
     const other = repo("other", { "README.md": "# other\n" });

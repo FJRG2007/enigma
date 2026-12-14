@@ -12,7 +12,7 @@
 import { basename } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { lastHumanPrompts } from "./claude-transcripts";
-import { type PrivateValueKind, extractValues, normalizeRoot, readPrivateRepos, readPrivateValues, rememberValues, repoRootOf, writePrivateRepos } from "./private-values";
+import { type FoundValue, extractValues, normalizeRoot, readPrivateRepos, readPrivateValues, rememberValues, repoRootOf, writePrivateRepos } from "./private-values";
 
 /** Private repository names are re-read this often; a repository's visibility this often. */
 const NAMES_STALE_MS = 3 * 24 * 60 * 60 * 1000;
@@ -34,17 +34,16 @@ function presentInRepo(root: string, values: string[]): Set<string> {
 export function learnPrivateValues(transcriptPath: string | undefined, reply: string, cwd: string): number {
     try {
         scheduleRepoSync(repoRootOf(cwd));
-        const found = new Map<string, PrivateValueKind>();
+        const found = new Map<string, FoundValue>();
         const prompts = transcriptPath ? lastHumanPrompts(transcriptPath, 6, true) : [];
-        for (const v of extractValues(prompts.join("\n"))) found.set(v.value, v.kind);
-        for (const v of extractValues(reply, ["ip"])) found.set(v.value, v.kind);
+        for (const v of [...extractValues(prompts.join("\n")), ...extractValues(reply, ["ip"])]) found.set(v.value, found.get(v.value)?.link ? { ...v, link: true } : v);
         if (!found.size) return 0;
         const known = new Map(readPrivateValues().map((v) => [v.value, v]));
         const root = repoRootOf(cwd);
         // Only a value not yet classified for this repository costs the git call.
         const unclassified = [...found.keys()].filter((v) => !known.has(v));
         const present = root ? presentInRepo(root, unclassified) : new Set<string>();
-        return rememberValues([...found].map(([value, kind]) => ({ value, kind })), root ? { root, values: present } : undefined);
+        return rememberValues([...found.values()], root ? { root, values: present } : undefined);
     } catch { return 0; }
 }
 

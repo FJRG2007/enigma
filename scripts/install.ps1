@@ -71,7 +71,7 @@
             if (-not $other) { Write-Host "enigma: another 'enigma' is on PATH in $dir and may run instead of this install."; continue }
             if ($other -eq $version) { continue }
             Write-Host "enigma: updating the npm install in $dir (enigma-cli $other -> $version)..."
-            cmd /c "npm install -g `"$tgz`" --prefix `"$dir`" >NUL"
+            & npm.cmd install -g $tgz --prefix $dir *> $null
             try { $other = (Get-Content -LiteralPath $manifest -Raw -ErrorAction Stop | ConvertFrom-Json).version } catch {}
             if ($other -ne $version) {
                 Write-Host "enigma: $dir still has enigma-cli $other and may run instead of $version. Close any running enigma and remove it: npm uninstall -g enigma-cli --prefix `"$dir`""

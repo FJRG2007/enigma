@@ -236,6 +236,7 @@ var VERSION_BEFORE = /(?<![a-z])(?:version|ver|current|target|latest|java|node|p
 var EMAIL = /(?<![\w.+-])[a-z0-9._%+-]{1,64}@((?:[a-z0-9-]+\.)+[a-z]{2,24})(?![\w-])/gi;
 function extractValues(text, kinds = ["host", "ip", "email"]) {
   const out = /* @__PURE__ */ new Map();
+  const linked = /* @__PURE__ */ new Set();
   if (kinds.includes("email")) {
     for (const m of text.matchAll(EMAIL)) {
       const value = m[0].toLowerCase();
@@ -259,19 +260,22 @@ function extractValues(text, kinds = ["host", "ip", "email"]) {
       const labels = host.split(".");
       if (/^\d+$/.test(labels[labels.length - 2] ?? "")) continue;
       const before = withoutEmails.slice(Math.max(0, m.index - 2), m.index);
-      const isLink = before === "//";
+      const isLink = before === "//" || before === "\\\\" || before === "\\/";
       if (!isLink && /[\\/]$/.test(before)) continue;
-      if (!isLink && labels.length === 2 && FILE_EXTENSION_TLDS.has(labels[1])) continue;
+      if (labels.length === 2 && FILE_EXTENSION_TLDS.has(labels[1])) {
+        if (!isLink) continue;
+        linked.add(host);
+      }
       out.set(host, "host");
     }
   }
-  return [...out].map(([value, kind]) => ({ value, kind }));
+  return [...out].map(([value, kind]) => linked.has(value) ? { value, kind, link: true } : { value, kind });
 }
 function readPrivateValues(now = Date.now()) {
   try {
     const raw = JSON.parse(readFileSync2(privateValuesPath(), "utf8"));
     if (!Array.isArray(raw.values)) return [];
-    return raw.values.filter((v) => !!v && typeof v === "object" && typeof v.value === "string" && v.value.length >= 4 && ["host", "ip", "email"].includes(v.kind) && typeof v.at === "number" && Array.isArray(v.publicIn) && now - v.at < TTL_MS && (v.kind !== "host" || extractValues(v.value, ["host"]).length > 0));
+    return raw.values.filter((v) => !!v && typeof v === "object" && typeof v.value === "string" && v.value.length >= 4 && ["host", "ip", "email"].includes(v.kind) && typeof v.at === "number" && Array.isArray(v.publicIn) && now - v.at < TTL_MS && (v.kind !== "host" || extractValues(`${v.link === true ? "//" : ""}${v.value}`, ["host"]).length > 0));
   } catch {
     return [];
   }

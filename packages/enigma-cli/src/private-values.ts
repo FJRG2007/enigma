@@ -28,6 +28,13 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 
 export type PrivateValueKind = "host" | "ip" | "email";
 
+/** A value found in text; `link` marks a host recognized only because it was written as a link. */
+export interface FoundValue {
+    value: string;
+    kind: PrivateValueKind;
+    link?: true;
+}
+
 export interface PrivateValue {
     value: string;
     kind: PrivateValueKind;
@@ -35,6 +42,8 @@ export interface PrivateValue {
     at: number;
     /** Repository roots that already carried the value when it was learned: public there. */
     publicIn: string[];
+    /** Set when the host was only recognized because it was written as a link (`https://acme-tools.sh`). */
+    link?: true;
 }
 
 /** Kept this long after the value was last seen, then forgotten. */
@@ -102,8 +111,9 @@ const VERSION_BEFORE = /(?<![a-z])(?:version|ver|current|target|latest|java|node
 const EMAIL = /(?<![\w.+-])[a-z0-9._%+-]{1,64}@((?:[a-z0-9-]+\.)+[a-z]{2,24})(?![\w-])/gi;
 
 /** The domains, IPs and emails `text` names, normalized (lowercase, `www.` dropped), filtered of the public ones. */
-export function extractValues(text: string, kinds: PrivateValueKind[] = ["host", "ip", "email"]): { value: string; kind: PrivateValueKind; }[] {
+export function extractValues(text: string, kinds: PrivateValueKind[] = ["host", "ip", "email"]): FoundValue[] {
     const out = new Map<string, PrivateValueKind>();
+    const linked = new Set<string>();
     if (kinds.includes("email")) {
         for (const m of text.matchAll(EMAIL)) {
             const value = m[0].toLowerCase();
@@ -130,15 +140,18 @@ export function extractValues(text: string, kinds: PrivateValueKind[] = ["host",
             // `Checker$1.run`, `step2.app`: a name whose registrable label is only digits is code, not a site.
             const labels = host.split(".");
             if (/^\d+$/.test(labels[labels.length - 2] ?? "")) continue;
-            // A path segment (`scripts/deploy.sh`, `https://host/a/b.io`) is a file; only `//` comes before a host.
+            // A path segment (`scripts/deploy.sh`, `https://host/a/b.io`) is a file; only `//` (or a UNC `\\`, a JSON-escaped `\/`) comes before a host.
             const before = withoutEmails.slice(Math.max(0, m.index! - 2), m.index);
-            const isLink = before === "//";
+            const isLink = before === "//" || before === "\\\\" || before === "\\/";
             if (!isLink && /[\\/]$/.test(before)) continue;
-            if (!isLink && labels.length === 2 && FILE_EXTENSION_TLDS.has(labels[1]!)) continue;
+            if (labels.length === 2 && FILE_EXTENSION_TLDS.has(labels[1]!)) {
+                if (!isLink) continue;
+                linked.add(host);
+            }
             out.set(host, "host");
         }
     }
-    return [...out].map(([value, kind]) => ({ value, kind }));
+    return [...out].map(([value, kind]) => linked.has(value) ? { value, kind, link: true } : { value, kind });
 }
 
 /** The stored values still inside their TTL. Unreadable or malformed means none. */
@@ -152,7 +165,7 @@ export function readPrivateValues(now = Date.now()): PrivateValue[] {
             && Array.isArray((v as PrivateValue).publicIn) && now - (v as PrivateValue).at < TTL_MS
             // A host learned before a rule tightened (a script name such as `install.sh`) is re-checked
             // against the current rules, so an old false positive stops blocking commits.
-            && ((v as PrivateValue).kind !== "host" || extractValues((v as PrivateValue).value, ["host"]).length > 0));
+            && ((v as PrivateValue).kind !== "host" || extractValues(`${(v as PrivateValue).link === true ? "//" : ""}${(v as PrivateValue).value}`, ["host"]).length > 0));
     } catch { return []; }
 }
 
@@ -174,7 +187,7 @@ export function normalizeRoot(root: string): string {
  * Records `found` as seen now. `presentIn` is the repository the session works in and the subset
  * of `found` it already carries, which become public there. Returns how many values were new.
  */
-export function rememberValues(found: { value: string; kind: PrivateValueKind; }[], presentIn?: { root: string; values: Set<string>; }, now = Date.now()): number {
+export function rememberValues(found: FoundValue[], presentIn?: { root: string; values: Set<string>; }, now = Date.now()): number {
     if (!found.length) return 0;
     const current = readPrivateValues(now);
     const byValue = new Map(current.map((v) => [v.value, v]));
@@ -182,9 +195,10 @@ export function rememberValues(found: { value: string; kind: PrivateValueKind; }
     const root = presentIn ? normalizeRoot(presentIn.root) : "";
     for (const f of found) {
         const known = byValue.get(f.value);
-        const entry = known ?? { value: f.value, kind: f.kind, at: now, publicIn: [] };
+        const entry: PrivateValue = known ?? { value: f.value, kind: f.kind, at: now, publicIn: [] };
         if (!known) { added++; byValue.set(f.value, entry); }
         entry.at = now;
+        if (f.link) entry.link = true;
         if (root && presentIn!.values.has(f.value) && !entry.publicIn.includes(root)) entry.publicIn.push(root);
     }
     const values = [...byValue.values()].sort((a, b) => b.at - a.at).slice(0, MAX_VALUES);
