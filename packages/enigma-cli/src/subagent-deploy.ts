@@ -37,6 +37,7 @@
  */
 
 import { readJson } from "./util";
+import { DEFAULT_NAME, listAccounts } from "./accounts";
 import { dirname, join } from "node:path";
 import { readConfig, readGlobalConfig, SUBAGENT_MECHANICAL_MODELS } from "./config";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -243,11 +244,17 @@ export function applyClaudeSubagentWiring(settingsPath: string): boolean {
 }
 
 /**
- * Re-asserts the wiring for the default account. Called on install, on every sync (so `enigma
- * update` reaches an existing install) and when a setting changes. Returns true when it changed.
+ * Re-asserts the wiring for the default account and every managed Claude account. Called on
+ * install, on every sync (so `enigma update` reaches an existing install) and when a setting
+ * changes: a managed account otherwise kept the old turn cap until its next launch. Returns true
+ * when the default account changed.
  */
 export function applySubagentWiring(): boolean {
-    return applyClaudeSubagentWiring(claudeGlobalSettings());
+    const changed = applyClaudeSubagentWiring(claudeGlobalSettings());
+    for (const account of listAccounts("claude")) {
+        if (account.name !== DEFAULT_NAME) try { applyClaudeSubagentWiring(join(account.dir, "settings.json")); } catch { /* the account is re-synced at its next launch */ }
+    }
+    return changed;
 }
 
 /** Mirrors the wiring into a managed account's config dir. */
