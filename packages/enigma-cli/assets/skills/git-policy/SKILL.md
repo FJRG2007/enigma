@@ -41,6 +41,11 @@ description: Commit, branch, and pull request standards - conventional commits, 
 
 A repository is shared. Other developers and other agents commit to it and edit the same working tree, often while you are working in it. A commit, branch, stash or uncommitted change you did not create in this task belongs to someone else, and it is not yours to remove - however unrelated, broken, or in your way it looks.
 
+What this rule protects is work from being LOST. It never stops you from finishing work you are responsible for:
+
+- Work done by a subagent you launched, or by an agent the user put you in charge of coordinating, is yours: read it, fix it, resolve its conflicts (hunk by hunk, keeping both sides), commit it and push it. Saying "another agent owns it" about your own subagent's work is a refusal, not caution - if it is stuck or stopped, resume it (SendMessage) or finish the work yourself.
+- When the user asks about or wants a result that sits in someone else's work (a fix, a branch, a worktree), look at it and answer from what is there; "it is not mine, I have not seen it" is not an answer. Adding to it (committing what is staged, resolving a conflict without dropping either side, pushing it as a fast-forward) removes nothing and is allowed when the user wants that result; only the removing operations below need their owner's go-ahead.
+
 - These operations remove or rewrite work: `git revert`, `git reset`, `git rebase`, `git commit --amend` on a pushed commit, `git push --force`, `git branch -D`, `git checkout -- <path>`, `git restore`, `git clean`, `git stash drop|clear`, and resolving a conflict by taking one side wholesale (`--ours`, `--theirs`, `-X`). Before running any of them, list exactly what it takes away and who wrote it:
   - Commits: `git log --format="%h %an %ad %s" <range>`. For a push that is not a fast-forward, `git fetch` first, then `git log <your-branch>..origin/<branch>` - that list is what the remote holds and your push would erase.
   - Working tree: `git status --short`, `git diff`, and `git stash list`.
