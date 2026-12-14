@@ -11,7 +11,8 @@ import { afterAll, beforeEach, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 const SCRIPT = join(import.meta.dir, "..", "..", "..", "scripts", "install.sh");
-const ROOT = join(tmpdir(), `enigma-install-other-${process.pid}`);
+const MARKER = `enigma-install-other-${process.pid}`;
+const ROOT = join(tmpdir(), MARKER);
 const SH = Bun.which("sh");
 // Only the test's folders plus the one holding sh and its coreutils: scanning a full Windows PATH
 // from Git Bash takes seconds per folder.
@@ -37,7 +38,11 @@ function npmInstall(dir: string, version: string): string {
     return manifest;
 }
 
-/** A fake npm that logs its arguments and, unless NPM_FAIL is set, installs the given version. */
+/**
+ * A fake npm that logs its arguments and, unless NPM_FAIL is set, installs the given version - only
+ * into this test's folder. The folder holding sh can also hold a real global enigma (`/usr/bin`), and
+ * an earlier version of this fake overwrote a real install's package.json.
+ */
 function fakeNpm(): string {
     const bin = join(ROOT, "fakebin");
     mkdirSync(bin, { recursive: true });
@@ -47,6 +52,7 @@ function fakeNpm(): string {
         "echo \"$*\" >> \"$NPM_LOG\"",
         "[ -n \"$NPM_FAIL\" ] && exit 1",
         "for a; do last=$a; done",
+        `case "$last" in *${MARKER}*) ;; *) exit 0 ;; esac`,
         "printf '{\\n  \"version\": \"1.90.4\"\\n}\\n' > \"$last/node_modules/enigma-cli/package.json\"",
         "",
     ].join("\n"));
@@ -62,6 +68,8 @@ function run(path: string[], extra: Record<string, string> = {}) {
     });
     let npm = "";
     try { npm = readFileSync(log, "utf8"); } catch { /* npm never ran */ }
+    // Only this test's prefixes: a real global enigma beside sh is left alone by the fake, not asserted on.
+    npm = npm.split("\n").filter((line) => line.includes(MARKER)).join("\n");
     return { status: result.status, out: result.stdout, npm };
 }
 
