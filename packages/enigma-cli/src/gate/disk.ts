@@ -10,6 +10,7 @@
  */
 
 import { rmSync } from "node:fs";
+import { rm } from "node:fs/promises";
 
 /** Long enough to outlast a subprocess on its way out, short enough not to stall teardown. */
 const REMOVE_RETRIES = 5;
@@ -22,4 +23,12 @@ const REMOVE_RETRY_DELAY_MS = 100;
  */
 export function removeDirTree(path: string): void {
     rmSync(path, { recursive: true, force: true, maxRetries: REMOVE_RETRIES, retryDelay: REMOVE_RETRY_DELAY_MS });
+}
+
+/**
+ * `removeDirTree` off the event loop, for a tree large enough that deleting it would stop the
+ * daemon answering its socket (a worktree with its dependencies installed is gigabytes).
+ */
+export async function removeDirTreeAsync(path: string): Promise<void> {
+    await rm(path, { recursive: true, force: true, maxRetries: REMOVE_RETRIES, retryDelay: REMOVE_RETRY_DELAY_MS });
 }

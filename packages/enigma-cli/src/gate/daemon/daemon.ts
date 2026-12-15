@@ -12,10 +12,10 @@
 
 import { log } from "../log";
 import * as gateDb from "../db";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { Paths } from "../paths";
 import { Server } from "../ipc/server";
-import { removeDirTree } from "../disk";
+import { removeDirTree, removeDirTreeAsync } from "../disk";
 import * as proto from "../ipc/protocol";
 import { applyToProcess } from "../shellenv";
 import { setAgentTmpPaths } from "../agent/env";
@@ -42,6 +42,7 @@ import {
     readFileSync,
     writeFileSync,
     existsSync,
+    mkdirSync,
     unlinkSync
 } from "node:fs";
 
@@ -150,7 +151,7 @@ export function acquireDaemonLock(path: string, record: DaemonPIDFile): boolean 
 
 /** The daemon body, run while holding the daemon lock. */
 async function runLocked(p: Paths, d: gateDb.Database, pidRecord: DaemonPIDFile, stepFactory?: StepFactory): Promise<void> {
-    await recoverOnStartup(d, p);
+    const parked = await recoverOnStartup(d, p);
 
     // Point the agent package at our PID dir so managed servers we spawn leave
     // crash-recovery breadcrumbs, and at our layout so the temp directory an agent
@@ -180,6 +181,8 @@ async function runLocked(p: Paths, d: gateDb.Database, pidRecord: DaemonPIDFile,
 
         const socketPath = p.socket();
         log.info("daemon starting", "socket", socketPath, "pid", process.pid);
+        // Off the event loop and after the listener, so the socket answers while it runs.
+        void deleteParkedWorktrees(p, parked);
 
         try {
             await srv.serve(socketPath);
@@ -251,7 +254,7 @@ function removeQuietly(path: string): void {
  * migrates gate bare repos in place, marks stale runs/steps failed, and removes
  * orphaned worktree directories.
  */
-async function recoverOnStartup(d: gateDb.Database, p: Paths): Promise<void> {
+async function recoverOnStartup(d: gateDb.Database, p: Paths): Promise<string[]> {
     // Bracketed by logs because this runs BEFORE the socket exists: everything it spends is
     // time the CLI's health check is failing, and until these lines the log went quiet between
     // "environment ready" and "daemon starting" with no way to tell slow from hung.
@@ -265,12 +268,15 @@ async function recoverOnStartup(d: gateDb.Database, p: Paths): Promise<void> {
         count = gateDb.recoverStaleRuns(d, "daemon crashed during execution");
     } catch (err) {
         log.error("failed to recover stale runs", "error", errMessage(err));
-        return;
+        return [];
     }
     if (count > 0) log.info("recovered stale runs from previous crash", "count", count);
 
-    await removeOrphanedWorktrees(p);
+    const parked = parkOrphanedWorktrees(p);
+    if (parked.length === 0) await removeOrphanedWorktreesInPlace(p);
+    else removeDirQuietly(p.agentTmpRoot());
     log.info("startup recovery complete", "ms", Date.now() - startedAt);
+    return parked;
 }
 
 /**
@@ -355,6 +361,74 @@ async function migrateGateConfigs(p: Paths): Promise<void> {
  * run inherited from the dead daemon, so nothing here is in use.
  */
 export async function removeOrphanedWorktrees(p: Paths): Promise<void> {
+    const parked = parkOrphanedWorktrees(p);
+    if (parked.length === 0) return removeOrphanedWorktreesInPlace(p);
+    removeDirQuietly(p.agentTmpRoot());
+    await deleteParkedWorktrees(p, parked);
+}
+
+/** Suffix of a worktrees root that startup recovery moved aside to delete once the daemon serves. */
+const PARKED_SUFFIX = ".orphaned-";
+
+/**
+ * Moves the previous daemon's worktrees aside with one rename and leaves an empty root, so
+ * recovery no longer deletes them before the socket opens. A worktree carries its installed
+ * dependencies: eight of them took over three minutes to delete on a Windows machine with an
+ * antivirus, the CLI's 180 s health check gave up and killed the daemon, and no run on the
+ * machine could start. Returns every parked root to delete, one an interrupted start left
+ * included; empty when the rename failed (a file in it still open), and the caller then
+ * deletes in place as before.
+ */
+export function parkOrphanedWorktrees(p: Paths): string[] {
+    const root = p.worktreesDir();
+    const parent = dirname(root);
+    const prefix = `${basename(root)}${PARKED_SUFFIX}`;
+    let leftovers: string[] = [];
+    try {
+        leftovers = readdirSync(parent).filter(name => name.startsWith(prefix)).map(name => join(parent, name));
+    } catch { /* no gate root yet */ }
+    if (!existsSync(root)) return leftovers;
+    const parked = `${root}${PARKED_SUFFIX}${Date.now()}`;
+    try {
+        renameSync(root, parked);
+        mkdirSync(root, { recursive: true });
+    } catch (err) {
+        log.warn("could not move orphaned worktrees aside; removing them before serving", "error", errMessage(err));
+        return [];
+    }
+    return [...leftovers, parked];
+}
+
+/**
+ * Deletes parked worktree roots without blocking the event loop, then prunes each bare repo's
+ * entries for them. Best-effort: a root that survives is picked up by the next start.
+ */
+export async function deleteParkedWorktrees(p: Paths, parked: string[]): Promise<void> {
+    if (parked.length === 0) return;
+    const startedAt = Date.now();
+    for (const dir of parked) {
+        try {
+            await removeDirTreeAsync(dir);
+        } catch (err) {
+            log.warn("failed to remove parked worktrees", "path", dir, "error", errMessage(err));
+        }
+    }
+    let repos: string[] = [];
+    try {
+        repos = readdirSync(p.reposDir()).filter(name => name.endsWith(".git"));
+    } catch { /* no repos yet */ }
+    for (const name of repos) {
+        try {
+            await worktreePrune(join(p.reposDir(), name));
+        } catch (err) {
+            log.warn("failed to prune worktree metadata", "repo", name, "error", errMessage(err));
+        }
+    }
+    log.info("removed orphaned worktrees", "roots", parked.length, "ms", Date.now() - startedAt);
+}
+
+/** The original in-place removal, for when the worktrees root cannot be moved aside. */
+async function removeOrphanedWorktreesInPlace(p: Paths): Promise<void> {
     const wtRoot = p.worktreesDir();
     let repoEntries: string[];
     try {

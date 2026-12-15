@@ -39,7 +39,7 @@ const { findMainRepoRoot } = await import("../../src/gate/git");
 const { RunManager } = await import("../../src/gate/daemon/manager");
 const { Database, getRepoByPath, insertRepoWithIDAndFork } = await import("../../src/gate/db");
 const { gitSafeEnv, setAgentTmpPaths } = await import("../../src/gate/agent/env");
-const { removeOrphanedWorktrees } = await import("../../src/gate/daemon/daemon");
+const { removeOrphanedWorktrees, parkOrphanedWorktrees, deleteParkedWorktrees } = await import("../../src/gate/daemon/daemon");
 
 /** Reaches the teardown a run reaches through its pipeline's finally block. */
 function releaseWorktreeOf(paths: InstanceType<typeof Paths>) {
@@ -76,6 +76,28 @@ test("startup recovery leaves no per-repository directory or run temp dir behind
     expect(existsSync(paths.agentTmpRoot()), "a finished run's temp dir survived recovery").toBe(false);
     // The roots themselves are layout, not leftovers.
     expect(existsSync(paths.worktreesDir()), "the worktrees root must not be removed").toBe(true);
+});
+
+test("startup recovery moves the old worktrees aside at once and deletes them after serving", async () => {
+    const paths = Paths.withRoot(join(ROOT, "parked"));
+    paths.ensureDirs();
+    const worktree = paths.worktreeDir("abc123def456", "01TESTRUNID0000000000000001");
+    mkdirSync(join(worktree, "node_modules", "pkg"), { recursive: true });
+    writeFileSync(join(worktree, "node_modules", "pkg", "index.js"), "module.exports = 1;\n");
+    // A root an interrupted start parked and never finished deleting.
+    const leftover = `${paths.worktreesDir()}.orphaned-1`;
+    mkdirSync(join(leftover, "old"), { recursive: true });
+
+    const parked = parkOrphanedWorktrees(paths);
+
+    // Before any deletion: the root is empty and usable, so the daemon can serve a new run.
+    expect(existsSync(worktree), "the old worktree is still under the live root").toBe(false);
+    expect(existsSync(paths.worktreesDir()), "the worktrees root must exist for new runs").toBe(true);
+    expect(parked).toContain(leftover);
+    expect(parked.length).toBe(2);
+
+    await deleteParkedWorktrees(paths, parked);
+    for (const dir of parked) expect(existsSync(dir), `${dir} survived the background delete`).toBe(false);
 });
 
 test("only a gate worktree path maps to a private temp dir", () => {
