@@ -27,6 +27,7 @@ import { Client } from "../ipc/client";
 import { captureAccountEnv } from "../account-env";
 import type { StepName } from "../types";
 import { spawn } from "node:child_process";
+import { withoutSessionProxy } from "@/proxy";
 import { out, sDim, sGreen, openDb, errMessage } from "./common";
 import { openSync, closeSync, unlinkSync } from "node:fs";
 import { processRunning, daemonLockHolder, readDaemonPIDFile } from "../daemon/recover";
@@ -128,7 +129,7 @@ function spawnDetachedDaemon(paths: Paths): number {
             detached: true,
             windowsHide: true,
             stdio: ["ignore", logFd, logFd],
-            env: { ...process.env, ENIGMA_GATE_HOME: paths.root(), ENIGMA_GATE_DAEMON: "1" }
+            env: { ...withoutSessionProxy(process.env), ENIGMA_GATE_HOME: paths.root(), ENIGMA_GATE_DAEMON: "1" }
         });
         child.unref();
         return child.pid ?? 0;

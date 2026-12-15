@@ -29,6 +29,7 @@ import { resolveBin } from "./util";
 import { fileURLToPath } from "node:url";
 import { readUsageCached } from "./usage";
 import { spawn } from "node:child_process";
+import { withoutSessionProxy } from "./proxy";
 import { basename, dirname, join } from "node:path";
 import { createServer, type Server } from "node:http";
 import { homedir, hostname, networkInterfaces } from "node:os";
@@ -1420,7 +1421,7 @@ export function spawnDashboardDaemon(): void {
     if (existing) return;
     try {
         const exe = basename(process.execPath).toLowerCase();
-        const opts = { detached: true, stdio: "ignore", windowsHide: true } as const;
+        const opts = { detached: true, stdio: "ignore", windowsHide: true, env: withoutSessionProxy(process.env) } as const;
         const args = (exe === "node" || exe === "node.exe" || exe === "bun" || exe === "bun.exe")
             ? [process.argv[1]!, "__dashboard-serve"]
             : ["__dashboard-serve"];
@@ -1492,7 +1493,7 @@ export function restartDashboardDaemon(): boolean {
         // the version the OLD launcher started us with. The respawned daemon would then keep
         // advertising it and the page's "update available" banner would survive the very
         // update it is asking for, so the version is re-read from the package on disk.
-        const env = { ...process.env, ENIGMA_VERSION: installedCliVersion() };
+        const env = { ...withoutSessionProxy(process.env), ENIGMA_VERSION: installedCliVersion() };
         // Respawn the SAME way spawnDashboardDaemon does - process.execPath, no shell - which is
         // windowless on Windows (a .exe with windowsHide). Using the enigma.cmd launcher + shell:true
         // popped a visible Node/cmd console on every `enigma update`. This still picks up the new

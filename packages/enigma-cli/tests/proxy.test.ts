@@ -9,7 +9,8 @@ import { join } from "node:path";
 import { test, expect } from "bun:test";
 import { createServer } from "node:http";
 import { mkdtempSync, rmSync } from "node:fs";
-import { parseUsage, startMeasuringProxy, readProxyStats, readProxyLimits } from "../src/proxy";
+import { pointAtProxy } from "../src/accounts";
+import { parseUsage, startMeasuringProxy, readProxyStats, readProxyLimits, withoutSessionProxy, SESSION_PROXY_ENV } from "../src/proxy";
 
 const SSE = [
     'event: message_start',
@@ -249,4 +250,27 @@ test("a clean message passes through untouched when the guard is on", async () =
         if (prev.up === undefined) delete process.env.ENIGMA_PROXY_UPSTREAM; else process.env.ENIGMA_PROXY_UPSTREAM = prev.up;
         rmSync(HOME, { recursive: true, force: true });
     }
+});
+
+test("a daemon drops the session proxy it was started from and keeps a base URL the user set", () => {
+    const marked = withoutSessionProxy({ ANTHROPIC_BASE_URL: "http://127.0.0.1:51234", [SESSION_PROXY_ENV]: "http://127.0.0.1:51234", PATH: "p" });
+    expect(marked.ANTHROPIC_BASE_URL).toBeUndefined();
+    expect(marked[SESSION_PROXY_ENV]).toBeUndefined();
+    expect(marked.PATH).toBe("p");
+    // A session launched before the marker existed: the proxy's URL form plus the tool-search flag.
+    expect(withoutSessionProxy({ ANTHROPIC_BASE_URL: "http://127.0.0.1:51234", ENABLE_TOOL_SEARCH: "true" }).ANTHROPIC_BASE_URL).toBeUndefined();
+    // The user's own endpoints stay: a provider, or a local proxy without the flag.
+    expect(withoutSessionProxy({ ANTHROPIC_BASE_URL: "https://api.minimax.io/anthropic" }).ANTHROPIC_BASE_URL).toBe("https://api.minimax.io/anthropic");
+    expect(withoutSessionProxy({ ANTHROPIC_BASE_URL: "http://127.0.0.1:4000" }).ANTHROPIC_BASE_URL).toBe("http://127.0.0.1:4000");
+    // A nested launch that chose its own endpoint keeps it; only the marker goes.
+    const nested = withoutSessionProxy({ ANTHROPIC_BASE_URL: "https://mirror.example.test", [SESSION_PROXY_ENV]: "http://127.0.0.1:51234" });
+    expect(nested.ANTHROPIC_BASE_URL).toBe("https://mirror.example.test");
+    expect(nested[SESSION_PROXY_ENV]).toBeUndefined();
+});
+
+test("pointing a launch at its proxy marks the URL so a daemon it starts can drop it", () => {
+    const env: NodeJS.ProcessEnv = {};
+    pointAtProxy(env, "http://127.0.0.1:51234");
+    expect(env[SESSION_PROXY_ENV]).toBe("http://127.0.0.1:51234");
+    expect(withoutSessionProxy(env).ANTHROPIC_BASE_URL).toBeUndefined();
 });

@@ -34,7 +34,7 @@ import { homedir } from "node:os";
 import { readConfig } from "./config";
 import * as jail from "./browser-jail";
 import { randomUUID } from "node:crypto";
-import { startMeasuringProxy } from "./proxy";
+import { SESSION_PROXY_ENV, startMeasuringProxy } from "./proxy";
 import { readGlobalGuard } from "./guard-config";
 import { basename, join, resolve, sep } from "node:path";
 import { decryptSecret, encryptSecret } from "./secret-box";
@@ -944,6 +944,7 @@ async function maybeStartProxy(
  */
 export function pointAtProxy(env: NodeJS.ProcessEnv, url: string): void {
     env.ANTHROPIC_BASE_URL = url;
+    env[SESSION_PROXY_ENV] = url;
     if (env.ENABLE_TOOL_SEARCH === undefined) env.ENABLE_TOOL_SEARCH = "true";
 }
 

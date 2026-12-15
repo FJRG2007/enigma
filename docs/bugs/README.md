@@ -11,6 +11,7 @@ Every entry keeps the measurement the diagnosis rests on, so a later change can 
 | [The Windows installer hangs while setting up the agents](installer-hangs-setting-up-agents.md) | `irm .../install.ps1 \| iex` sat on "setting up your agents..." forever, or finished hours later | Fixed (cause from code; not reproduced on the reporting devices) |
 | [Stopped subagents keep holding their slots](subagent-slots-held-after-stop.md) | Under `subagent-limit`, a session that had stopped its subagents was refused new ones as if they still ran | Fixed |
 | [The 120k subagent window made subagents compact every few calls](subagent-compaction-storm.md) | Hundreds of subagent compactions a day on a large project; the weekly limit went in an afternoon | Fixed (default back to auto) |
+| [Gate agents were refused by a closed session proxy](gate-agents-refused-by-dead-session-proxy.md) | Every gate run failed at review with `claude exited: exit status 1:` and no reason, after about ten minutes | Fixed (a running daemon needs a restart) |
 
 ## Writing one of these
 

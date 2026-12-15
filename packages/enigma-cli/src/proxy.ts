@@ -31,6 +31,31 @@ import { createServer, request as httpRequest, type Server, type IncomingMessage
 
 const UPSTREAM_HOST = "api.anthropic.com";
 
+/** Set beside ANTHROPIC_BASE_URL when a launch points Claude Code at its own session proxy. */
+export const SESSION_PROXY_ENV = "ENIGMA_SESSION_PROXY";
+
+/** The URL `startMeasuringProxy` hands out, recognized on a session launched before the marker. */
+const UNMARKED_PROXY_URL = /^http:\/\/127\.0\.0\.1:\d+$/;
+
+/**
+ * `env` without the proxy of the session it was copied from, for a process that outlives that
+ * session (the gate daemon, the dashboard daemon). The proxy listens only while its session runs,
+ * so a daemon that kept the URL sent every later agent to a closed port: ECONNREFUSED, ten minutes
+ * of retries, then `claude exited: exit status 1` with nothing on stderr. Without the URL the
+ * agent talks to api.anthropic.com directly, which is all the proxy forwards to. A base URL the
+ * user set (a provider, their own local proxy) is kept; a session launched before the marker
+ * existed is recognized by the proxy's URL form plus the ENABLE_TOOL_SEARCH that `pointAtProxy` sets.
+ */
+export function withoutSessionProxy(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+    const out = { ...env };
+    const url = out.ANTHROPIC_BASE_URL?.trim();
+    const marked = out[SESSION_PROXY_ENV]?.trim();
+    const unmarked = !marked && url !== undefined && UNMARKED_PROXY_URL.test(url) && out.ENABLE_TOOL_SEARCH === "true";
+    if (url && (url === marked || unmarked)) delete out.ANTHROPIC_BASE_URL;
+    delete out[SESSION_PROXY_ENV];
+    return out;
+}
+
 /**
  * Where the proxy forwards. Hardcoded to api.anthropic.com over HTTPS; `ENIGMA_PROXY_UPSTREAM`
  * (e.g. http://127.0.0.1:PORT for tests, or an https mirror) overrides it. The override is
