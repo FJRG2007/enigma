@@ -60,6 +60,8 @@ interface ClaudeResult {
     text: string;
     /** The raw `result` JSONL line, for missing-output diagnostics. */
     rawEvent: string;
+    /** The event's `result` text: on a failed run, the reason claude gave (it writes none to stderr). */
+    message: string;
 }
 
 /** Spawns the claude CLI for each invocation. */
@@ -117,7 +119,13 @@ export class ClaudeAgent implements Agent {
         const stderr = await stderrPromise;
         const settled = await outcome;
         if (settled.startError) throw new Error(`claude start: ${errMessage(settled.startError)}`);
-        if (settled.exitError) throw new Error(`claude exited: ${errMessage(settled.exitError)}: ${stderr}`);
+        if (settled.exitError) {
+            // Claude Code reports why it gave up (a refused connection after its own retries, an
+            // auth error) in the result event, not on stderr; without this the step log only ever
+            // said "exit status 1". Logged, not added to the error: the error text decides retries.
+            if (stderr.trim() === "" && result?.message) opts.onChunk?.(`claude result: ${result.message}`);
+            throw new Error(`claude exited: ${errMessage(settled.exitError)}: ${stderr}`);
+        }
 
         if (result === undefined) throw new Error("claude returned no result event");
 
@@ -235,7 +243,8 @@ async function parseClaudeEvents(
                     isError: ev.is_error === true,
                     structuredOutput: hasOwn(ev, "structured_output") ? ev.structured_output : undefined,
                     text: textBuf,
-                    rawEvent: line
+                    rawEvent: line,
+                    message: typeof ev.result === "string" ? ev.result : ""
                 };
                 break;
         }
