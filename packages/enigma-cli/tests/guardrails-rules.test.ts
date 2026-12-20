@@ -1041,6 +1041,40 @@ matrix("fe-native-select-over-primitive", false, [
     { name: "deliberate, marked on the line", file: "src/Filters.tsx", code: NATIVE_SELECT.replace("<select", "// enigma:allow-native-select\n<select") },
 ]);
 
+// A custom radio (role="radio" with its own aria-checked) is flagged anywhere; a native one only
+// where the project already ships RadioGroup, decided by the import in the file here because
+// the test files have no manifest depending on the package.
+const HAND_RADIO = [
+    "const [plan, setPlan] = useState(\"free\");",
+    '<div role="radiogroup">{plans.map((p) => (',
+    '    <div role="radio" aria-checked={plan === p.id} tabIndex={plan === p.id ? 0 : -1} onClick={() => setPlan(p.id)}>{p.label}</div>',
+    "))}</div>",
+].join("\n");
+
+const NATIVE_RADIO = [
+    'import { Button } from "@enigmax/primitives/react/button";',
+    "{plans.map((p) => (",
+    '    <label key={p.id}><input type="radio" name="plan" value={p.id} checked={plan === p.id} onChange={() => setPlan(p.id)} />{p.label}</label>',
+    "))}",
+].join("\n");
+
+matrix("fe-radio-hand-rolled", true, [
+    { name: "a role=radio element with its own aria-checked", file: "src/PlanPicker.tsx", code: HAND_RADIO },
+    { name: "the same control in Vue", file: "src/Plan.vue", code: '<div role="radio" :aria-checked="plan === p.id" v-for="p in plans" @click="plan = p.id">{{ p.label }}</div>' },
+    { name: "a native radio beside the primitives package", file: "src/Plan.tsx", code: NATIVE_RADIO },
+    { name: "the Input primitive used as a bare radio", file: "src/Plan.tsx", code: 'import { Input } from "@enigmax/primitives/react/input";\n<Input type="radio" name="plan" value="pro" />' },
+]);
+
+matrix("fe-radio-hand-rolled", false, [
+    { name: "already the primitive", file: "src/Plan.tsx", code: 'import { RadioGroup } from "@enigmax/primitives/react/radio-group";\n<RadioGroup label="Plan" options={plans} value={plan} onValueChange={setPlan} />' },
+    { name: "the primitive's own parts", file: "src/radio-group/root.tsx", code: `import { RadioGroupRoot } from "@enigmax/primitives";\n${NATIVE_RADIO}` },
+    { name: "another radio library", file: "src/Plan.tsx", code: `import * as RadioGroup from "@radix-ui/react-radio-group";\n${HAND_RADIO}` },
+    { name: "a native radio in a project without the package", file: "src/Plan.tsx", code: NATIVE_RADIO.replace('import { Button } from "@enigmax/primitives/react/button";', 'import { useState } from "react";') },
+    { name: "a menu radio row, which is menuitemradio", file: "src/Menu.tsx", code: '<div role="menuitemradio" aria-checked={sort === "name"}>Name</div>' },
+    { name: "deliberate, marked in the file", file: "src/PlanPicker.tsx", code: `// enigma:allow-hand-rolled-radio\n${HAND_RADIO}` },
+    { name: "a test file", file: "src/Plan.test.tsx", code: HAND_RADIO },
+]);
+
 const HAND_TOAST = [
     "const [toasts, setToasts] = useState([]);",
     "function notify(message) {",

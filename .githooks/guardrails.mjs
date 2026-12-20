@@ -1919,6 +1919,34 @@ var BUILTIN_RULES = [
     skill: "frontend-policy"
   },
   {
+    id: "fe-radio-hand-rolled",
+    label: "Radio groups come from the primitive",
+    files: ["*.tsx", "*.jsx", "*.vue", "*.svelte", "*.astro"],
+    excludeFiles: [
+      "*.test.*",
+      "*.spec.*",
+      "**/tests/**",
+      "**/__tests__/**",
+      "**/fixtures/**",
+      "*.stories.*",
+      "*.min.js",
+      "**/dist/**",
+      "**/build/**",
+      "**/node_modules/**",
+      "**/vendor/**",
+      "dist/**",
+      "build/**",
+      "node_modules/**",
+      "vendor/**"
+    ],
+    scope: "file",
+    stage: "diff",
+    fileCheck: "fe-radio-hand-rolled",
+    message: 'A radio group written by hand. A `role="radio"` element with its own `aria-checked` has to rebuild everything the native input does: the arrow keys that move AND select and skip a disabled item, one Tab stop for the whole group that lands on the chosen item, the value a plain form posts, `required`, and the "2 of 3" a screen reader announces. A bare `<input type="radio">` keeps those but draws the operating system\'s dot, and the heading, description and error are wired to it again by hand each time. `RadioGroup` from `@enigmax/primitives/react/radio-group` (`enigma add radio-group`) is native radios restyled: a heading that names the group, a description and an error announced with it, a second line per option, disabled options, a required mark, form reset, and horizontal rows that wrap. Mark the line `enigma:allow-hand-rolled-radio` when the group genuinely has to be your own (frontend-policy).',
+    severity: "block",
+    skill: "frontend-policy"
+  },
+  {
     id: "fe-native-title-tooltip",
     label: "Titles render through the tooltip layer",
     files: ["*.tsx", "*.jsx", "*.vue", "*.svelte", "*.astro", "*.html"],
@@ -3484,6 +3512,7 @@ var FILE_CHECKS = {
   "sec-2fa-reauth-prompt": (content) => twoFactorPasswordPrompt(content),
   "fe-select-hand-rolled": (content) => handRolledSelect(content),
   "fe-native-select-over-primitive": (content) => nativeSelectOverPrimitive(content),
+  "fe-radio-hand-rolled": (content, file) => handRolledRadio(content, file),
   "fe-raw-img-over-component": (content, file) => rawImgOverComponent(content, file),
   "fe-native-title-tooltip": (content, file) => nativeTitleTooltip(content, file),
   "fe-toast-hand-rolled": (content) => handRolledToast(content),
@@ -4231,6 +4260,42 @@ function nativeSelectOverPrimitive(content) {
     if (COMMENT_LINE.test(line) || /enigma:/.test(line)) continue;
     if (!NATIVE_SELECT.test(line)) continue;
     return [{ line: i + 1, detail: "a native <select> in a file that already imports the primitives package" }];
+  }
+  return [];
+}
+var CUSTOM_RADIO = /role=["'{\s]*["']?radio["']/;
+var CUSTOM_RADIO_STATE = /aria-checked/;
+var NATIVE_RADIO = /type=["'{\s]*["']?radio["']|type:\s*["']radio["']/;
+var RADIO_MITIGATED = /RadioGroupRoot|useRadioGroupContext|<RadioGroup\b|radix-ui|@radix-ui|@headlessui|react-aria|@ariakit|@mui\/material|antd|@mantine|@chakra-ui|primereact|enigma:allow-hand-rolled-radio/;
+var primitivesDependencyCache = /* @__PURE__ */ new Map();
+function dependsOnPrimitives(root) {
+  const cached = primitivesDependencyCache.get(root);
+  if (cached !== void 0) return cached;
+  let found = false;
+  try {
+    found = "@enigmax/primitives" in (JSON.parse(readFileSync3(join3(root, "package.json"), "utf8")).dependencies ?? {});
+  } catch {
+  }
+  primitivesDependencyCache.set(root, found);
+  return found;
+}
+function handRolledRadio(content, file) {
+  if (RADIO_MITIGATED.test(content)) return [];
+  const custom = CUSTOM_RADIO.test(content) && CUSTOM_RADIO_STATE.test(content);
+  const native = !custom && NATIVE_RADIO.test(content) && (/@enigmax\/primitives/.test(content) || (() => {
+    const root = findProjectRoot(file);
+    return root ? dependsOnPrimitives(root) : false;
+  })());
+  if (!custom && !native) return [];
+  const pattern = custom ? CUSTOM_RADIO : NATIVE_RADIO;
+  const lines = content.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (COMMENT_LINE.test(line) || /enigma:/.test(line) || !pattern.test(line)) continue;
+    return [{
+      line: i + 1,
+      detail: custom ? 'a role="radio" element with its own aria-checked' : "a native radio in a project that already ships RadioGroup from @enigmax/primitives"
+    }];
   }
   return [];
 }
@@ -6326,6 +6391,7 @@ export {
   handRolledContextMenu,
   handRolledLightbox,
   handRolledPalette,
+  handRolledRadio,
   handRolledSelect,
   handRolledSelection,
   handRolledToast,
