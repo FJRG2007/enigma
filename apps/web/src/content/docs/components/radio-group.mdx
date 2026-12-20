@@ -1,0 +1,89 @@
+---
+title: Radio group
+description: One choice out of a few - native radios restyled, with a heading, a description, a second line per option and an error.
+group: Forms
+order: 22.75
+space: components
+---
+import Installation from "../../../components/Installation.astro";
+import { RadioGroupPlayground } from "../../../components/playground/RadioGroupPlayground";
+
+The browser's radio dot cannot be styled, and a radio built from a `div` has to rebuild the
+keyboard, the form value and the screen reader announcement by hand. This keeps the native
+input and replaces only its look, so all of that still works.
+
+<RadioGroupPlayground client:load />
+
+## Usage
+
+```tsx
+import { RadioGroup } from "@enigmax/primitives/react/radio-group";
+
+<RadioGroup
+    label="Status"
+    description="Controls whether the rule evaluates incoming traffic."
+    options={[
+        { value: "active", label: "Active" },
+        { value: "disabled", label: "Disabled" }
+    ]}
+    value={status}
+    onValueChange={setStatus}
+/>
+```
+
+Leave out `value` and pass `defaultValue` for a group that keeps its own state, such as a field
+in a form that posts.
+
+## Parts
+
+For items that are not a flat list, such as an option with a field under it, use the parts:
+
+```tsx
+<RadioGroup.Root label="Delivery" value={delivery} onValueChange={setDelivery}>
+    <RadioGroup.Item value="standard" label="Standard" description="3-5 days" />
+    <RadioGroup.Item value="pickup" label="Pick up in store" />
+    {delivery === "pickup" ? <StorePicker /> : null}
+</RadioGroup.Root>
+```
+
+## Behavior
+
+| | |
+| --- | --- |
+| Keyboard | Tab lands on the chosen option, or the first one when none is chosen. The arrow keys move and choose, wrap at the ends and skip disabled options. One more Tab leaves the group |
+| Pointer | A click anywhere on the option, label or description, chooses it |
+| Forms | Posts the value under `name`. `required` blocks the submit and adds a `*` to the heading. A form reset clears it |
+| Screen readers | The group is named by its heading and described by its description and error. Each option is named by its label and described by its second line |
+| Layout | `orientation="horizontal"` puts the options in a row that wraps. Long labels wrap rather than overflow |
+| Names | Each group gets its own generated `name` unless you pass one, so two groups on a page never share one |
+
+## Installation
+
+<Installation item="radio-group" pkg="@enigmax/primitives" entry="@enigmax/primitives/react/radio-group">
+    <div slot="manual">
+
+The theme comes with it: the group injects its stylesheet once and prepends it to `<head>`, so
+your own styles win on source order. `styles={false}` turns it off, and
+`@enigmax/primitives/radio-group.css` is the same sheet. Every value is a custom property:
+
+```css
+:root {
+    --enigma-radio-accent: #93c5fd;
+    --enigma-radio-border: #525252;
+    --enigma-radio-bg: #262626;
+    --enigma-radio-size: 1.125rem;
+    --enigma-radio-gap: 0.5rem;
+}
+```
+
+    </div>
+</Installation>
+
+| Prop | |
+| --- | --- |
+| `options` | `{ value, label, description?, disabled? }[]` |
+| `value` / `defaultValue` / `onValueChange` | The chosen value, `null` for none |
+| `label` / `description` / `error` | The heading, the line under it, and a message under the options. An error marks the group invalid |
+| `name` / `required` / `disabled` | As on a native radio |
+| `orientation` | `"vertical"` (default) or `"horizontal"` |
+| `styles` | Inject the theme. Default `true` |

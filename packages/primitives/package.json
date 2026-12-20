@@ -89,6 +89,10 @@
       "types": "./dist/react/tooltip.d.ts",
       "import": "./dist/react/tooltip.js"
     },
+    "./react/radio-group": {
+      "types": "./dist/react/radio-group.d.ts",
+      "import": "./dist/react/radio-group.js"
+    },
     "./registry.json": "./registry.json",
     "./search": {
       "types": "./dist/search/index.d.ts",
@@ -113,13 +117,14 @@
     "./palette.css": "./recipes/palette/styles.css",
     "./select.css": "./recipes/select/styles.css",
     "./context-menu.css": "./recipes/context-menu/styles.css",
-    "./tooltip.css": "./recipes/tooltip/styles.css"
+    "./tooltip.css": "./recipes/tooltip/styles.css",
+    "./radio-group.css": "./recipes/radio-group/styles.css"
   },
   "scripts": {
     "build": "tsup",
     "typecheck": "tsc --noEmit",
     "test": "npm run test:fixtures && node --test test/*.test.mjs && playwright test",
-    "test:fixtures": "esbuild test/fixture/react.tsx --bundle --format=esm --jsx=automatic --outfile=test/fixture/build/react.js --tsconfig=tsconfig.json --alias:next/link=./test/fixture/next-link-stub.tsx --alias:react-router=./test/fixture/react-router-stub.tsx && esbuild test/fixture/tooltip-react.tsx --bundle --format=esm --jsx=automatic --outfile=test/fixture/build/tooltip-react.js --tsconfig=tsconfig.json",
+    "test:fixtures": "esbuild test/fixture/react.tsx --bundle --format=esm --jsx=automatic --outfile=test/fixture/build/react.js --tsconfig=tsconfig.json --alias:next/link=./test/fixture/next-link-stub.tsx --alias:react-router=./test/fixture/react-router-stub.tsx && esbuild test/fixture/tooltip-react.tsx --bundle --format=esm --jsx=automatic --outfile=test/fixture/build/tooltip-react.js --tsconfig=tsconfig.json && esbuild test/fixture/radio-group-react.tsx --bundle --format=esm --jsx=automatic --outfile=test/fixture/build/radio-group-react.js --tsconfig=tsconfig.json",
     "test:install": "playwright install chromium",
     "prepublishOnly": "npm run typecheck && npm run build"
   },
@@ -190,6 +195,8 @@
     "notifications",
     "password",
     "primitives",
+    "radio",
+    "radio-group",
     "react",
     "relative-time",
     "search",

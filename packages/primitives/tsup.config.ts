@@ -36,7 +36,8 @@ const REACT_ENTRIES = {
     "react/relative-time": "src/react/relative-time.ts",
     "react/slot": "src/react/slot.tsx",
     "react/virtual-list": "src/react/virtual-list.tsx",
-    "react/tooltip": "src/react/tooltip.tsx"
+    "react/tooltip": "src/react/tooltip.tsx",
+    "react/radio-group": "src/react/radio-group/index.tsx"
 };
 
 /**

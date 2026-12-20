@@ -847,6 +847,86 @@
       ]
     },
     {
+      "name": "radio-group",
+      "title": "Radio group",
+      "description": "One choice out of a few, with a heading, a description, a second line per option, disabled options, a required mark and an error message. Every item is a native radio restyled, so Tab, the arrow keys, form posting, required and reset keep working, and a screen reader announces the group by its heading. Horizontal rows wrap instead of squeezing long labels. It brings its own theme, because the operating system's dot cannot be styled.",
+      "targets": [
+        "react"
+      ],
+      "entry": {
+        "react": "@enigmax/primitives/react/radio-group"
+      },
+      "exports": {
+        "react": [
+          "RadioGroup",
+          "useRadioGroupContext"
+        ]
+      },
+      "files": [
+        {
+          "path": "src/react/radio-group/styles.ts",
+          "dest": "radio-group/styles.ts",
+          "targets": [
+            "react"
+          ]
+        },
+        {
+          "path": "recipes/radio-group/styles.css",
+          "dest": "radio-group/styles.css",
+          "targets": [
+            "react"
+          ],
+          "style": "css"
+        },
+        {
+          "path": "src/react/radio-group/root.tsx",
+          "dest": "radio-group/root.tsx",
+          "targets": [
+            "react"
+          ],
+          "rewrite": {
+            "@/react/radio-group/styles": "./styles"
+          }
+        },
+        {
+          "path": "src/react/radio-group/index.tsx",
+          "dest": "radio-group/index.tsx",
+          "main": true,
+          "targets": [
+            "react"
+          ],
+          "rewrite": {
+            "@/react/radio-group/root": "./root",
+            "@/react/radio-group/styles": "./styles"
+          }
+        }
+      ],
+      "styles": true,
+      "themeHooks": [
+        "[data-enigma-radio-group]",
+        "[data-enigma-radio-group][data-invalid]",
+        "[data-enigma-radio-group][data-disabled]",
+        "[data-enigma-radio-group-label]",
+        "[data-enigma-radio-group-required]",
+        "[data-enigma-radio-group-description]",
+        "[data-enigma-radio-group-items]",
+        "[data-enigma-radio-group-items][data-orientation=horizontal]",
+        "[data-enigma-radio-item]",
+        "[data-enigma-radio-item][data-checked]",
+        "[data-enigma-radio-item][data-disabled]",
+        "[data-enigma-radio-input]",
+        "[data-enigma-radio-item-text]",
+        "[data-enigma-radio-item-label]",
+        "[data-enigma-radio-item-description]",
+        "[data-enigma-radio-group-error]"
+      ],
+      "docs": "docs/notes/primitives.md#radio-group",
+      "source": "src/react/radio-group/root.tsx",
+      "recipes": [
+        "css"
+      ]
+    },
+    {
       "name": "virtual-list",
       "title": "Virtual list",
       "description": "A list over data that grows without limit - users, projects, orders, a feed. Only the rows in view are in the document, only a window of pages is held in memory, pages arrive by cursor as the viewport nears them, and a page dropped far behind keeps its height and comes back by its cursor without the scroll jumping. Rows are measured, not assumed, and going back to the list lands on the row you left.",

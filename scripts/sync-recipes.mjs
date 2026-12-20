@@ -32,7 +32,8 @@ const SHEETS = [
     { name: "color", item: "input", export: "COLOR_STYLES", source: join(PRIMITIVES, "src", "react", "input", "color-styles.ts"), out: join(PRIMITIVES, "recipes", "color", "styles.css") },
     { name: "image", export: "IMAGE_STYLES", source: join(PRIMITIVES, "src", "react", "image", "styles.ts"), out: join(PRIMITIVES, "recipes", "image", "styles.css") },
     { name: "video", export: "VIDEO_STYLES", source: join(PRIMITIVES, "src", "react", "video", "styles.ts"), out: join(PRIMITIVES, "recipes", "video", "styles.css") },
-    { name: "tooltip", export: "TOOLTIP_STYLES", source: join(PRIMITIVES, "src", "core", "tooltip-styles.ts"), out: join(PRIMITIVES, "recipes", "tooltip", "styles.css") }
+    { name: "tooltip", export: "TOOLTIP_STYLES", source: join(PRIMITIVES, "src", "core", "tooltip-styles.ts"), out: join(PRIMITIVES, "recipes", "tooltip", "styles.css") },
+    { name: "radio-group", export: "RADIO_GROUP_STYLES", source: join(PRIMITIVES, "src", "react", "radio-group", "styles.ts"), out: join(PRIMITIVES, "recipes", "radio-group", "styles.css") }
 ];
 
 function header(sheet) {

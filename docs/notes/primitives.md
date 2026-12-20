@@ -1631,6 +1631,46 @@ The docs playground ships no media on purpose: a file big enough to be worth pla
 every reader downloads to look at a control bar. It plays whatever the reader points it at,
 read locally through an object URL and never uploaded.
 
+## radio-group
+
+`src/react/radio-group/` (React only; the sheet works on plain markup through its data
+attributes). `<RadioGroup options>` is `RadioGroup.Root` plus one `RadioGroup.Item` per
+option; the parts exist for items that are not a flat list.
+
+**Native inputs, restyled, no core.** Every item is an `<input type="radio">` sharing one
+`name`, drawn with `appearance: none`. The browser then does what a `role="radio"` widget has
+to rebuild and usually gets wrong: one Tab stop that lands on the checked item (or the first),
+arrows that move AND select, wrap and skip disabled items, the value a plain form posts,
+`required`, and the "2 of 3" announcement. With the platform owning the behaviour there is no
+arithmetic left for a framework-agnostic core, so there is none - a vanilla page uses native
+radios and the stylesheet.
+
+Decisions worth keeping:
+
+- **Each input is named by its label line alone** (`aria-labelledby`). The wrapping `<label>`
+  would otherwise name it with the description too ("Paused Kept, but skipped..."); the
+  description is `aria-describedby`. The spec caught this - the accessible-name assertion
+  failed on the first run.
+- **A form reset is followed by hand.** `reset` fires BEFORE the browser restores
+  `defaultChecked`, so the handler waits a task, puts the uncontrolled state back to
+  `defaultValue` and writes every input's `checked` from the state - otherwise the dots and
+  the value disagree until the next render.
+- **The name is generated per group** (`useId`), so two groups on a page never merge into one
+  radio set by sharing a default name.
+- **It injects its theme** like the select: the operating system's dot cannot be themed, so
+  an unstyled group is the one control on a designed page that is not. `styles={false}` turns
+  it off; `recipes/radio-group/styles.css` is generated from `styles.ts`.
+- **Horizontal wraps** (`flex-wrap`), and the text column has `min-width: 0` and
+  `overflow-wrap: anywhere`, so a long or unbroken label wraps inside its row.
+
+Guardrail: `fe-radio-hand-rolled` - a `role="radio"` with its own `aria-checked` anywhere a
+radio library is not in the file, or a bare native radio where the project already ships the
+primitive (import in the file, or a runtime dependency).
+
+Tests: `test/radio-group.spec.ts` over `test/fixture/radio-group-react.tsx` - names and
+descriptions, click, disabled, the full keyboard path, controlled `null`, required + post +
+reset, unique names, the injected look, the error, and a narrow column measured for overflow.
+
 ## Adding a primitive
 
 1. `src/core/<name>.ts`, plus an adapter per target it supports.
