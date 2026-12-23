@@ -12,6 +12,7 @@ import * as dash from "./dashboard";
 import * as updater from "./update";
 import { RELAY_HELP } from "./relay";
 import * as skillsMod from "./skills";
+import { repairBashShim } from "./bash-shim";
 import { parseSkipParts } from "./install-parts";
 import { isDir, isNewer, readJson, spawnSelfDetached } from "./util";
 import { fileURLToPath } from "node:url";
@@ -3235,6 +3236,10 @@ export async function run(argv: string[]): Promise<void> {
         await runGateDaemon();
         return;
     }
+    // A Windows standalone install made before install.ps1 wrote the bash launcher has hooks that
+    // all die with "enigma: command not found". Repaired on any command a person runs and on the
+    // `__sync` that `enigma update` starts; the hooks themselves skip it to stay fast.
+    if (!argv[0]?.startsWith("__") || argv[0] === "__sync") repairBashShim(updater.standaloneRoot());
     // Hidden internal command, handled before parsing: the detached background
     // update check re-invokes the compiled binary with this argv (a Bun-compiled
     // executable cannot run `node -e` scripts). Silent by contract.

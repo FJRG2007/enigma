@@ -98,6 +98,22 @@ jobs:
       - name: Test @enigmax/primitives
         run: npm run --workspace @enigmax/primitives test
 
+  windows-installer:
+    # install.ps1 only runs on Windows, and no other job runs it: it shipped without the launcher
+    # Git Bash needs, and every Claude Code hook failed on those machines
+    # (docs/bugs/windows-hooks-enigma-not-found.md). Runs the real script against a local release.
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 20
+      - uses: oven-sh/setup-bun@v2
+      - name: Install and run enigma from Git Bash
+        working-directory: packages/enigma-cli
+        run: bun test tests/bash-shim.test.ts --timeout 90000
+
   security-audit-validators:
     # The vendored security-audit skill (packages/helio/assets/skills/security-audit) ships two
     # zero-dependency Node validators whose safe-input reader is platform-specific: the whole point

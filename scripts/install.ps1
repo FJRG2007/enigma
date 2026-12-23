@@ -227,6 +227,28 @@
             ) -join "`r`n"
             $shimPath = Join-Path $bindir "enigma.cmd"
             [IO.File]::WriteAllText($shimPath, "$shim`r`n", [Text.Encoding]::ASCII)
+            # Claude Code runs its hooks through Git Bash, which never resolves `enigma` to enigma.cmd:
+            # without this extensionless twin every hook dies with "enigma: command not found" (127).
+            # LF only and no BOM, or sh cannot run it. Same launcher as src/bash-shim.ts writes.
+            $root = $prefix.Replace("\", "/").Replace("'", "'\''")
+            $bashShim = @(
+                '#!/bin/sh',
+                '# enigma command for Git Bash on a standalone install (enigma.cmd serves cmd and PowerShell).',
+                "root='$root'",
+                'ver="$(cat "$root/current" 2>/dev/null)" || { echo "enigma: no install found at $root - re-run the installer" >&2; exit 1; }',
+                'pkg="$root/$ver"',
+                'if [ -z "${ENIGMA_NO_NODE:-}" ] && command -v node >/dev/null 2>&1; then',
+                '  exec node "$pkg/bin/enigma.mjs" "$@"',
+                'fi',
+                'ENIGMA_ASSETS_DIR="$pkg/assets"',
+                'ENIGMA_GUARD_PATH="$pkg/dist/guard.js"',
+                'ENIGMA_GUARDRAILS_PATH="$pkg/dist/guardrails.js"',
+                'ENIGMA_TRIM_PATH="$pkg/dist/trim.js"',
+                'ENIGMA_VERSION="$ver"',
+                'export ENIGMA_ASSETS_DIR ENIGMA_GUARD_PATH ENIGMA_GUARDRAILS_PATH ENIGMA_TRIM_PATH ENIGMA_VERSION',
+                'exec "$pkg/bin/enigma-bin.exe" "$@"'
+            ) -join "`n"
+            [IO.File]::WriteAllText((Join-Path $bindir "enigma"), "$bashShim`n", (New-Object Text.UTF8Encoding $false))
             Write-Host "enigma: installed enigma-cli $version to $dest"
             if (Get-Command npm.cmd -ErrorAction SilentlyContinue) {
                 try { Update-OtherInstalls $tgz $version $bindir }
