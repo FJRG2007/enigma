@@ -6,6 +6,7 @@ Every entry keeps the measurement the diagnosis rests on, so a later change can 
 
 | Bug | Symptom it caused | State |
 | --- | --- | --- |
+| [A new release breaks every install until its assets are uploaded](release-latest-before-assets.md) | Installs and `enigma update` got a 404 from the moment a release was created, for good when a build failed | Fixed |
 | [Every hook fails with `enigma: command not found` on Windows](windows-hooks-enigma-not-found.md) | After installing with `install.ps1`, each Claude Code hook printed exit 127 and no enigma guard ran | Fixed |
 | [The Docker block denies commands that run on a remote host](docker-block-denies-remote-commands.md) | `ssh <host> docker ps` and every other Docker command sent to a server over ssh was refused, as if it ran on the workstation | Fixed |
 | [`enigma update` downgrades to a lagging npm](update-downgrades-to-lagging-npm.md) | An update run right after a release installed an older version from npm and redeployed old skills and memory | Fixed |

@@ -34,7 +34,7 @@ For each workspace in `packages/*`, the last release is the commit that last cha
 3. `npm run verify` again, then one commit: `🔖 chore(release): enigma-cli X.Y.Z, @enigmax/<pkg> A.B.C` (only the packages bumped).
 4. `git push origin main`.
 5. Trigger the publish:
-   - `enigma-cli`, `@enigmax/dashboard`, `helio`, `orion`, `vega`: `gh release create vX.Y.Z --target main --title "enigma-cli X.Y.Z" --notes "<one line per user-facing change>"`. Even when only a non-cli package changed, `publish.yml` is what publishes it: run `gh workflow run publish.yml`.
+   - `enigma-cli`, `@enigmax/dashboard`, `helio`, `orion`, `vega`: `gh release create vX.Y.Z --prerelease --target main --title "enigma-cli X.Y.Z" --notes "<one line per user-facing change>"`. `--prerelease` keeps the previous version as "latest" until the workflow has uploaded the assets and promotes this one; without it every install and update gets a 404 meanwhile. Confirm the end state: `releases/latest/download/SHA256SUMS` names the new version. Even when only a non-cli package changed, `publish.yml` is what publishes it: run `gh workflow run publish.yml`.
    - `primitives`, `utils`, `icons`: published by `publish-components.yml` on the push.
    - `linter`: `gh workflow run publish-linter.yml`.
 6. Wait for the runs in a background command (no foreground sleep loop) and confirm each `npm view <name> dist-tags.latest --prefer-online` shows the new version. A run that published but npm still shows the old version is registry lag: wait, do not re-publish.

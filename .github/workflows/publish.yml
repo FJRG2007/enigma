@@ -34,6 +34,28 @@ permissions:
   contents: read
 
 jobs:
+  # A release becomes "latest" the moment it is published, minutes before its assets exist, and
+  # every installer and `enigma update` downloads from "latest": until the upload (or forever, when
+  # a build fails, as on 2026-12-23) they all got a 404. So a release without assets is held as a
+  # prerelease, which "latest" ignores, and the `release` job promotes it after the upload.
+  hold:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Keep the previous release as latest until this one has its assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if gh release view "$TAG" --json assets -q '.assets[].name' | grep -x SHA256SUMS >/dev/null; then
+            echo "$TAG already has its assets"
+          else
+            gh release edit "$TAG" --prerelease
+          fi
+
   # Whether the npm credential works. Never fails the run: an npm outage, an expired token or a
   # suspended account must not stop the GitHub Release. npm answers an unauthenticated publish
   # with `E404 ... is not in this registry`, which reads as "no such package" and sends whoever
@@ -122,7 +144,9 @@ jobs:
           retention-days: 1
 
   release:
-    needs: build
+    needs: [hold, build]
+    # `hold` is skipped when no release triggered the run; that must not skip this job.
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.hold.result == 'success' || needs.hold.result == 'skipped') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -235,16 +259,22 @@ jobs:
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             echo "no release $TAG yet - creating it from $GITHUB_SHA"
-            gh release create "$TAG" --title "$TAG" --generate-notes --target "$GITHUB_SHA"
+            gh release create "$TAG" --title "$TAG" --generate-notes --target "$GITHUB_SHA" --prerelease
           fi
           gh release upload "$TAG" release-assets/* --clobber
+          # Only now can "latest" point here (see the `hold` job). A version such as 2.0.0-beta.1
+          # stays a prerelease.
+          case "$TAG" in
+            *-*) echo "$TAG is a prerelease version; latest is unchanged" ;;
+            *) gh release edit "$TAG" --prerelease=false --latest ;;
+          esac
 
   # npm runs after the Release exists (the npm package downloads its binary from it) and only
   # when the token authenticated. A failure here is red on its own job; the Release is already out.
   # A manual run with npm unticked skips it: the Release ships without touching the npm account.
   npm:
     needs: [npm-auth, release]
-    if: needs.npm-auth.outputs.ok == 'true' && (github.event_name != 'workflow_dispatch' || inputs.npm)
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.npm-auth.outputs.ok == 'true' && (github.event_name != 'workflow_dispatch' || inputs.npm) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

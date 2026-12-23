@@ -120,7 +120,12 @@ suspended account is a warning and a skipped job, never a missing release.
 
 Requires the repo secret `NPM_TOKEN` (an npm automation token with publish
 rights) for the npm channel only. Provenance needs `id-token: write`, granted to
-the `npm` job alone; only `release` gets `contents: write`.
+the `npm` job alone; only `hold` and `release` get `contents: write`.
+
+A release stays a prerelease until its assets are uploaded: `hold` demotes one
+created without `--prerelease`, and `release` promotes it to "latest" at the end.
+Installers download from "latest", so an empty release there breaks every install
+(`docs/bugs/release-latest-before-assets.md`).
 
 The dashboard's own fast workflow (`publish-dashboard.yml`) still publishes UI-only
 bumps to npm alone; those reach the GitHub channel with the next CLI release.
