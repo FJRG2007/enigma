@@ -265,6 +265,9 @@ EOF
   if [ "$os" = win32 ]; then
     # cmd.exe and PowerShell cannot run the sh script; give them the same command as install.ps1.
     win_root="$(cygpath -w "$prefix" 2>/dev/null || printf '%s' "$prefix")"
+    # cmd reads the shim in the console codepage, so an accented account name written into it never
+    # matches the real folder. In the default layout the root is named from the shim's own.
+    [ "$(dirname "$prefix")" = "$(dirname "$bindir")" ] && win_root="%~dp0..\\$(basename "$prefix")"
     write_cmd_shim "$win_root" >"$bindir/enigma.cmd"
   fi
   say "installed enigma-cli $version to $prefix/$version"

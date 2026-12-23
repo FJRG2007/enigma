@@ -205,11 +205,15 @@
             [IO.File]::WriteAllText($pointer, "$version`n")
             Move-Item -LiteralPath $pointer -Destination (Join-Path $prefix "current") -Force
 
+            # cmd reads this file in the console codepage, so an accented account name written into it
+            # never matches the real folder. In the default layout the root is named from the shim's own.
+            $cmdRoot = $prefix
+            if ((Split-Path -Parent $prefix) -eq (Split-Path -Parent $bindir)) { $cmdRoot = "%~dp0..\" + (Split-Path -Leaf $prefix) }
             # Kept identical to the one scripts/install.sh writes under Git Bash.
             $shim = @(
                 "@echo off",
                 "setlocal",
-                "set `"ENIGMA_ROOT=$prefix`"",
+                "set `"ENIGMA_ROOT=$cmdRoot`"",
                 "set /p ENIGMA_CUR=<`"%ENIGMA_ROOT%\current`"",
                 "set `"ENIGMA_PKG=%ENIGMA_ROOT%\%ENIGMA_CUR%`"",
                 "if defined ENIGMA_NO_NODE goto bin",

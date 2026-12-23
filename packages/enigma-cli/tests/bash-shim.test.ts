@@ -14,8 +14,8 @@ import { delimiter, dirname, join } from "node:path";
 import { bashShim, repairBashShim } from "../src/bash-shim";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 
-// The space and the apostrophe are the point: a Windows account name can hold both.
-const HOME = mkdtempSync(join(tmpdir(), "enigma it's bash-"));
+// The space, the apostrophe and the accents are the point: a Windows account name can hold them all.
+const HOME = mkdtempSync(join(tmpdir(), "enigma it's Jos\u00e9 Mu\u00f1oz-"));
 const WINDOWS = process.platform === "win32";
 const SYSTEM = process.env.SystemRoot ?? "C:\\Windows";
 const SCRIPT = join(import.meta.dir, "..", "..", "..", "scripts", "install.ps1");
@@ -78,6 +78,12 @@ test.skipIf(!WINDOWS)("install.ps1 leaves an enigma command that Git Bash can ru
     expect(JSON.parse(hook.stdout)).toEqual([["__push-guard", "a b", "%PATH%"], "payload"]);
     // Exit 2 is how a guard blocks a command, so it has to survive the launcher.
     expect(hook.status).toBe(2);
+    // The same install from cmd and PowerShell, whose launcher cannot spell an accented folder.
+    const path = [BIN, dirname(NODE!), join(SYSTEM, "System32"), SYSTEM].join(delimiter);
+    const cmd = spawnSync(powershell, ["-NoProfile", "-Command", "enigma --version; exit $LASTEXITCODE"], { encoding: "utf8", input: "", windowsHide: true, env: { ...base, PATH: path } });
+    expect(cmd.stderr).toBe("");
+    expect(cmd.stdout).toContain("--version");
+    expect(cmd.status).toBe(2);
     // Without Node the launcher runs the binary.
     const binary = gitBash(BIN, "enigma", {}, false);
     expect(binary.stderr).toBe("");

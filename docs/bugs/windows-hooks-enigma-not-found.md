@@ -44,4 +44,10 @@ With the file added, the push, browser and attribution guards accepted a harmles
 
 - An affected machine has to reach the fixed version once. Its hooks cannot repair themselves, because they never start: run `enigma update` in PowerShell, or run the installer again.
 - A machine without Git Bash. Nothing here installs it.
-- `enigma.cmd` is still written as ASCII, so an install path with non-ASCII characters (an accented account name) is likely broken in cmd and PowerShell. Seen while reading the code, not reproduced.
+- A custom `ENIGMA_PREFIX` or `ENIGMA_BIN_DIR` with non-ASCII characters, when the two folders are not side by side (see the follow-up).
+
+## Follow-up (2026-12-24): `enigma` does not start for an accented account name
+
+Found while checking this fix. With the install under a folder named `José Muñoz`, Git Bash answered `1.92.1`, but `enigma` in PowerShell and cmd failed with "The system cannot find the path specified". The installer wrote the full path into `enigma.cmd` as ASCII, which turned it into `Jos? Mu?oz`.
+
+Both installers now name the folder relative to the shim (`%~dp0..\cli`), so no account name is written into it. The installer test runs under such a folder and calls `enigma` from both shells. An install already broken this way cannot run `enigma update`: run the installer again.
