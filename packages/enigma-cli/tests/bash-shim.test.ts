@@ -12,7 +12,7 @@ import { spawnSync } from "node:child_process";
 import { afterAll, expect, test } from "bun:test";
 import { delimiter, dirname, join } from "node:path";
 import { bashShim, repairBashShim } from "../src/bash-shim";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 
 // The space and the apostrophe are the point: a Windows account name can hold both.
 const HOME = mkdtempSync(join(tmpdir(), "enigma it's bash-"));
@@ -103,6 +103,17 @@ test.skipIf(!WINDOWS)("an install made before the fix gets the launcher added", 
     expect(readFileSync(join(bin, "enigma"), "utf8")).toBe("mine");
 });
 
+test.skipIf(!WINDOWS)("the install is recognized when enigma.cmd spells its folder another way", () => {
+    const real = join(HOME, "real", "cli");
+    const alias = join(HOME, "alias");
+    mkdirSync(real, { recursive: true });
+    mkdirSync(join(HOME, "real", "bin"));
+    // A junction stands in for an 8.3 short name, which not every volume generates.
+    symlinkSync(join(HOME, "real"), alias, "junction");
+    writeFileSync(join(HOME, "real", "bin", "enigma.cmd"), `@echo off\r\nset "ENIGMA_ROOT=${join(alias, "cli")}"\r\n`);
+    expect(repairBashShim(real, { PATH: "" })).toEqual([join(HOME, "real", "bin", "enigma")]);
+});
+
 test.skipIf(!WINDOWS)("the sync that `enigma update` runs on the new version repairs the install", () => {
     const root = join(HOME, "synced", "cli");
     const bin = join(HOME, "synced", "bin");
@@ -125,7 +136,9 @@ test.skipIf(!WINDOWS)("the sync that `enigma update` runs on the new version rep
         env: { ...process.env, HOME: home, USERPROFILE: home, ENIGMA_CONFIG_HOME: home, ENIGMA_ASSETS_DIR: join(pkg, "assets") },
     });
     expect(sync.status).toBe(0);
-    expect(readFileSync(join(bin, "enigma"), "utf8")).toBe(bashShim(root));
+    // The binary may report the folder by its long name when the temp folder is an 8.3 short one.
+    const written = readFileSync(join(bin, "enigma"), "utf8");
+    expect([bashShim(root), bashShim(realpathSync.native(root))]).toContain(written);
 }, 60_000);
 
 test("nothing is written off Windows or on an npm install", () => {

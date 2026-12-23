@@ -9,7 +9,7 @@
  */
 
 import { delimiter, dirname, join } from "node:path";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 
 /** The launcher for a standalone root. Kept identical to the one scripts/install.ps1 writes. */
 export function bashShim(root: string): string {
@@ -48,7 +48,9 @@ export function repairBashShim(root: string | null, env: NodeJS.ProcessEnv = pro
         try {
             const cmd = join(folder, "enigma.cmd");
             if (existsSync(target) || !existsSync(cmd)) continue;
-            if (!readFileSync(cmd, "utf8").toLowerCase().includes(`"enigma_root=${root.toLowerCase()}"`)) continue;
+            const owner = readFileSync(cmd, "utf8").match(/^set "ENIGMA_ROOT=(.+)"\r?$/m)?.[1];
+            // Compared as folders, not text: Windows spells one path several ways (case, 8.3 names).
+            if (!owner || realpathSync.native(owner) !== realpathSync.native(root)) continue;
             // `wx`: a launcher another process wrote in the meantime wins.
             writeFileSync(target, bashShim(root), { flag: "wx" });
             written.push(target);
