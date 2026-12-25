@@ -986,6 +986,32 @@ function checkMemoryBudget(): string[] {
 }
 
 /**
+ * What a skill may cost its reader. The description is cut in the agents' skill listing (Claude
+ * Code at 1,536 characters; the Agent Skills format allows 1,024), so triggers past that never
+ * reach the model. The body is loaded whole on every use and Claude Code keeps only about its first
+ * 5,000 tokens after a compaction, so detail belongs in `references/`, read when a task needs it.
+ * frontend-policy had grown to 134 KB and a 4,766-character description before this existed.
+ */
+const SKILL_DESCRIPTION_MAX = 1024;
+const SKILL_BODY_MAX_BYTES = 26 * 1024;
+
+/** Vendored from Anthropic and kept as published, so its size is not ours to cut. */
+const SKILL_BODY_EXEMPT = new Set(["skill-creator"]);
+
+/** Size and reference problems of one source skill. */
+export function skillSizeProblems(name: string, md: string, references: string[]): string[] {
+    const problems: string[] = [];
+    const description = md.match(/^---\n[\s\S]*?^description:\s*(.*)$/m)?.[1] ?? "";
+    if (description.length > SKILL_DESCRIPTION_MAX) problems.push(`${name}: description is ${description.length} characters (max ${SKILL_DESCRIPTION_MAX}) - agents cut it in the skill listing`);
+    const bytes = Buffer.byteLength(md);
+    if (bytes > SKILL_BODY_MAX_BYTES && !SKILL_BODY_EXEMPT.has(name)) problems.push(`${name}: SKILL.md is ${bytes} bytes (max ${SKILL_BODY_MAX_BYTES}) - move detail into references/ and say when to read it`);
+    const named = new Set([...md.matchAll(/\breferences\/([\w.-]+\.md)\b/g)].map((m) => m[1]!));
+    for (const file of named) if (!references.includes(file)) problems.push(`${name}: SKILL.md points at references/${file}, which does not exist`);
+    for (const file of references) if (!named.has(file)) problems.push(`${name}: references/${file} is never mentioned in SKILL.md, so no agent will read it`);
+    return problems;
+}
+
+/**
  * Integrity gate (CI/pre-commit): verify each source skill is well-formed and
  * sealed. Exits non-zero on any problem.
  */
@@ -1006,6 +1032,8 @@ export function checkSources(): void {
             if (!/^description:\s*\S/m.test(fm[1]!)) problems.push(`${name}: frontmatter missing 'description'`);
         }
         problems.push(...checkCaseBlocks(name, md));
+        const refs = join(dir, "references");
+        problems.push(...skillSizeProblems(name, md, isDir(refs) ? readdirSync(refs).filter((f) => f.endsWith(".md")) : []));
         const metaPath = join(dir, "skill.json");
         if (!existsSync(metaPath)) { problems.push(`${name}: missing skill.json`); continue; }
         const meta = readJson<SkillMeta>(metaPath);
@@ -1965,8 +1993,8 @@ export function syncAccount(toolName: string, dir: string): string[] {
     mirrorSubagentWiring(toolName, dir);
     mirrorHandoffWiring(toolName, dir);
     mirrorVerifyWiring(toolName, dir);
+    if (toolName === "codex") applyCodexTurnHooks(join(dir, "hooks.json"));
     const mcpChanged = applyMcpForAccount(toolName, dir);
     const total = changed + (mcpChanged ? 1 : 0);
     return total ? [`${agent.label}: ${total} item(s) updated (account)`] : [];
 }
-    if (toolName === "codex") applyCodexTurnHooks(join(dir, "hooks.json"));

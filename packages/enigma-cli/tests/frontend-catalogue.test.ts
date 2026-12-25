@@ -16,3 +16,12 @@ test("frontend-policy names every primitive and utility enigma add can install",
     const missing = [...names("packages/primitives/registry.json"), ...names("packages/utils/registry.json")].filter((n) => !skill.includes(`\`${n}\``));
     expect(missing).toEqual([]);
 });
+
+test("every source skill fits the budget agents actually read, and its references are reachable", async () => {
+    const { skillSizeProblems } = await import("../src/skills");
+    const md = (description: string, body = ""): string => `---\nname: x\ndescription: ${description}\n---\n${body}`;
+    expect(skillSizeProblems("x", md("a".repeat(1024), "read `references/a.md`"), ["a.md"])).toEqual([]);
+    expect(skillSizeProblems("x", md("a".repeat(1025)), [])).toHaveLength(1);
+    expect(skillSizeProblems("x", md("a", "b".repeat(27 * 1024)), [])).toHaveLength(1);
+    expect(skillSizeProblems("x", md("a", "read `references/gone.md`"), ["orphan.md"])).toHaveLength(2);
+});
