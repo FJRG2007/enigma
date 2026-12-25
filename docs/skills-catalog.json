@@ -1,6 +1,6 @@
 {
   "generator": "enigma seal",
-  "cliVersion": "1.93.0",
+  "cliVersion": "1.93.1",
   "count": 21,
   "skills": [
     {
@@ -104,7 +104,7 @@
       "version": "2.0.0",
       "description": "Frontend architecture and UI behavior - reusable components, layout and responsiveness, forms and save flows, loading states, client caching, optimistic updates, large lists, search, auth screens and AI chat interfaces. Use when building or changing any UI: a component, page, layout or navigation; a form, dialog, menu, confirmation or destructive action; client state, data fetching or caching; a list, table, log, history or dashboard; search or a command palette; sign-in, sign-up, password reset or cookie consent; a chat, assistant or agent interface; or when the UI feels slow, flickers, overflows or breaks on a phone.",
       "provider": "FJRG2007/enigma",
-      "updated": "2026-12-20T17:08:39+01:00",
+      "updated": "2026-12-25T17:50:49+01:00",
       "sha": "80849bd64d9ab7fa883fb132dd3902f6aa80b7bc1bbaea53aa158fcf9f548926"
     },
     {
