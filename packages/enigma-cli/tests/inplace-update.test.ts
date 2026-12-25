@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { delimiter, join, resolve } from "node:path";
 import { afterAll, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 
 const HOME = mkdtempSync(join(tmpdir(), "enigma-inplace-"));
 process.env.USERPROFILE = HOME;
@@ -182,3 +182,34 @@ test("a corrupt shared binary is replaced and a good one is not downloaded again
     ensureSharedBinary({ ...sums, base: "file:///nowhere" });
     expect(readFileSync(binary, "utf8")).toBe("binary 3.0.0");
 });
+
+test("a launch between the two version files waits for the second instead of downloading", async () => {
+    const { root } = globalInstall({});
+    for (const file of ["enigma.mjs", "download.mjs", "platform.mjs"]) {
+        mkdirSync(join(root, "bin"), { recursive: true });
+        copyFileSync(join(import.meta.dir, "..", "bin", file), join(root, "bin", file));
+    }
+    // The new version's binary (node itself, so it can be run) and checksums are in; package.json is not.
+    const binary = join(HOME, ".enigma", "bin", "5.0.0", WIN ? "enigma-bin.exe" : "enigma-bin");
+    mkdirSync(join(binary, ".."), { recursive: true });
+    copyFileSync(Bun.which("node")!, binary);
+    writeFileSync(`${binary}.sha256`, "f".repeat(64));
+    writeFileSync(join(root, "bin", "checksums.json"), JSON.stringify({ [`enigma-${process.platform}-${process.arch}${WIN ? ".exe" : ""}`]: "f".repeat(64) }));
+    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "enigma-cli", version: "4.0.0", type: "module" }));
+    // The first look must happen before the switch: preload a hook that switches once it has read 4.0.0.
+    const preload = join(HOME, "switch.cjs");
+    writeFileSync(preload, `
+        const fs = require("node:fs"), manifest = ${JSON.stringify(join(root, "package.json"))};
+        setTimeout(() => fs.writeFileSync(manifest, JSON.stringify({ name: "enigma-cli", version: "5.0.0", type: "module" })), 0).unref();
+        const real = globalThis.setTimeout; let waited = false;
+        globalThis.setTimeout = (fn, ms, ...rest) => { waited ||= ms === 300; return real(fn, ms, ...rest); };
+        process.on("exit", () => process.stderr.write("waited=" + waited));`);
+    const child = spawn("node", ["-r", preload, join(root, "bin", "enigma.mjs"), "--version"], { windowsHide: true, env: { ...process.env, ENIGMA_DOWNLOAD_BASE: "https://127.0.0.1:9" } });
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (chunk) => { out += chunk; });
+    child.stderr.on("data", (chunk) => { err += chunk; });
+    const code = await new Promise((done) => child.on("close", done));
+    expect({ code, err }).toEqual({ code: 0, err: "waited=true" });
+    expect(out.trim()).toMatch(/^v\d+/);
+}, 30_000);

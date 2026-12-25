@@ -183,6 +183,11 @@ async function resolveBinary() {
     if (standalone) return standalone;
     const existing = installedBinary();
     if (existing) return existing;
+    // An update replaces checksums.json and package.json one right after the other. A launch between
+    // the two sees a version that does not match its checksum, so look again before downloading.
+    await new Promise((done) => setTimeout(done, 300));
+    const settled = installedBinary();
+    if (settled) return settled;
     // Lazy path (e.g. `npm i --ignore-scripts`): fetch + verify before first use.
     return downloadBinary({ log: (message) => process.stderr.write(`enigma: ${message}\n`) });
 };
