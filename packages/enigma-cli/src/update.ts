@@ -14,8 +14,9 @@ import * as release from "./release-fetch";
 import { refreshSkillsFromGitHub } from "./skills";
 import { basename, dirname, join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
+import { ensureSharedBinary, isGlobalPackage, runningGlobalPackage, swapPackage } from "./inplace-update";
 import { isNewer, readJson, isOffline, enigmaHome, shellArgs } from "./util";
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 
 const REGISTRY_URL = "https://registry.npmjs.org/enigma-cli/latest";
 /**
@@ -217,6 +218,9 @@ function parkRunningBinary(): void {
     // Strict guard: only ever move our own compiled binary, never node/bun (the
     // dev/tsx path runs under node.exe and must stay untouched).
     if (!basename(exe).toLowerCase().startsWith("enigma-bin")) return;
+    // Only a binary npm would have to replace. Since 1.46.4 it lives in ~/.enigma/bin, where moving
+    // it away left every install still on that version downloading it again.
+    if (basename(dirname(dirname(exe))) !== "enigma-cli") return;
     try {
         const park = join(tmpdir(), "enigma-old-binaries");
         mkdirSync(park, { recursive: true });
@@ -264,25 +268,42 @@ function npm(args: string[]): boolean {
     return spawnSync("npm", shellArgs(args), { stdio: "inherit", shell: process.platform === "win32", windowsHide: true }).status === 0;
 }
 
-/** Install the verified tarball of a GitHub release through npm. */
+/**
+ * Install the verified tarball of a GitHub release: in place when this enigma is an npm-global
+ * package (no npm, and no moment without a launcher for the hooks of open sessions), and through
+ * npm otherwise or when that fails.
+ */
 function installFromRelease(sums: release.ReleaseSums): boolean {
     let tarball: string;
     try { tarball = fetchReleaseTarball(sums); } catch (error) {
         console.log(`Could not download the GitHub release: ${(error as Error).message}`);
         return false;
     }
+    const root = runningGlobalPackage();
+    if (root) {
+        try {
+            ensureSharedBinary(sums);
+            swapPackage(root, readFileSync(tarball));
+            return true;
+        } catch (error) {
+            console.log(`Could not update ${root} in place (${(error as Error).message}); trying npm.`);
+        }
+    }
+    parkRunningBinary();
     return npm(["i", "-g", tarball]);
 }
 
 /** Install enigma-cli@latest from the npm registry, with a clean cache so no stale tarball is reused. */
 function installFromRegistry(): boolean {
+    parkRunningBinary();
     // Best-effort cache clean; its exit status does not block the install.
     npm(["cache", "clean", "--force"]);
     return npm(["i", "-g", "enigma-cli@latest"]);
 }
 
 /**
- * Which channels an npm-installed update may use, in the order to try them: the newer one first.
+ * Which channels an npm-installed update may use, in the order to try them: the newer one first,
+ * and the GitHub release on a tie, because it installs without npm.
  *
  * A channel behind the running version is never offered. npm's "latest" stayed on 1.72.2 for weeks
  * while the GitHub releases shipped, and a release read before its assets are up is unreadable, so
@@ -291,7 +312,7 @@ function installFromRegistry(): boolean {
  */
 export function updateChannels(current: string | undefined, registry: string | null, releaseVersion: string | null): Array<"release" | "registry"> {
     const notOlder = (v: string | null): boolean => !current || (v !== null && !isNewer(current, v));
-    const releaseFirst = releaseVersion !== null && (!registry || isNewer(releaseVersion, registry));
+    const releaseFirst = releaseVersion !== null && (!registry || !isNewer(registry, releaseVersion));
     const viaRelease = releaseVersion !== null && notOlder(releaseVersion) ? ["release" as const] : [];
     const viaRegistry = notOlder(registry) ? ["registry" as const] : [];
     return releaseFirst ? [...viaRelease, ...viaRegistry] : [...viaRegistry, ...viaRelease];
@@ -301,8 +322,8 @@ export function updateChannels(current: string | undefined, registry: string | n
  * Run the global update in place, reporting the outcome without ever throwing.
  *
  * Two channels, newest first, each the other's fallback: the npm registry and the GitHub release
- * (its tarball verified against the release's SHA256SUMS before npm installs it). The release is
- * used when it is newer than the registry - a publish that reached GitHub but not npm (seen: an
+ * (its tarball verified against the release's SHA256SUMS before it is installed). The release
+ * goes first unless the registry is newer - a publish that reached GitHub but not npm (seen: an
  * npm account suspension blocked every publish while the releases kept shipping) - or when the
  * registry install fails; the registry is used when the release cannot be read or installed.
  *
@@ -321,7 +342,6 @@ export async function runUpdate(current?: string): Promise<boolean> {
             console.log(`enigma-cli ${current} is already newer than every channel this machine can read (npm ${registry ?? "unreadable"}, GitHub release ${sums?.version ?? "unreadable"}); nothing installed.`);
             return false;
         }
-        parkRunningBinary();
         for (const [i, install] of order.entries()) {
             if (i > 0) console.log("That did not work; trying the other release channel.");
             if (!install()) continue;
@@ -401,17 +421,19 @@ export function newVersionSync(): { command: string; args: string[]; env: NodeJS
     };
 }
 
-/** An enigma-cli installed globally under one Node version, with the node and npm that own it. */
+/** An npm-global enigma-cli, with the node and npm of its prefix (either may be missing). */
 export interface RuntimeInstall {
-    /** The npm global prefix of that Node version. */
+    /** The npm global prefix it lives in. */
     prefix: string;
+    /** Its package directory. */
+    root: string;
     node: string;
     npmCli: string;
     version: string;
 }
 
 /**
- * Every enigma-cli installed globally under a Node version manager, one per Node version.
+ * Every npm-global enigma-cli on this machine: one per Node version, plus those on PATH.
  *
  * WHY: nvm keeps a separate global prefix per Node version, so `npm i -g` updates only the
  * version active in this shell. A terminal or IDE that puts another version first on PATH then
@@ -421,34 +443,37 @@ export interface RuntimeInstall {
  * opened visible Chrome windows) and answered `enigma handoff` with "Unknown command".
  *
  * Covers nvm-windows (NVM_HOME, `<home>/v<x>/node_modules`) and nvm (NVM_DIR or ~/.nvm,
- * `<dir>/versions/node/v<x>/lib/node_modules`). An install whose node or npm is missing is skipped.
+ * `<dir>/versions/node/v<x>/lib/node_modules`). Every npm
+ * prefix on PATH is added, for the copies no version manager knows about (a system Node, `%APPDATA%/npm`).
  */
 export function runtimeInstalls(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): RuntimeInstall[] {
-    const layouts = platform === "win32"
-        ? [{ root: env.NVM_HOME ?? "", modules: "node_modules", node: "node.exe" }]
-        : [{ root: join(env.NVM_DIR || join(env.HOME ?? "", ".nvm"), "versions", "node"), modules: join("lib", "node_modules"), node: join("bin", "node") }];
+    const win = platform === "win32";
+    const versionsDir = win ? env.NVM_HOME ?? "" : join(env.NVM_DIR || join(env.HOME ?? "", ".nvm"), "versions", "node");
+    let versions: string[] = [];
+    try { if (versionsDir) versions = readdirSync(versionsDir).filter((name) => /^v\d+\.\d+\.\d+$/.test(name)); } catch { /* no version manager */ }
+    const onPath = (env.PATH ?? env.Path ?? "").split(win ? ";" : ":")
+        .filter((dir) => dir && (win || basename(dir) === "bin")).map((dir) => (win ? dir : dirname(dir)));
     const found: RuntimeInstall[] = [];
-    for (const layout of layouts) {
-        if (!layout.root) continue;
-        let versions: string[];
-        try { versions = readdirSync(layout.root).filter((name) => /^v\d+\.\d+\.\d+$/.test(name)); } catch { continue; }
-        for (const name of versions) {
-            const prefix = join(layout.root, name);
-            const version = readJson<{ version?: unknown; }>(join(prefix, layout.modules, "enigma-cli", "package.json"))?.version;
-            const node = join(prefix, layout.node);
-            const npmCli = join(prefix, layout.modules, "npm", "bin", "npm-cli.js");
-            if (typeof version !== "string" || !existsSync(node) || !existsSync(npmCli)) continue;
-            found.push({ prefix, node, npmCli, version });
-        }
+    // nvm-windows puts a link to the active version on PATH: the same install by another name.
+    const seen = new Set<string>();
+    for (const prefix of [...versions.map((name) => join(versionsDir, name)), ...onPath]) {
+        const modules = join(prefix, win ? "node_modules" : join("lib", "node_modules"));
+        const root = join(modules, "enigma-cli");
+        if (!isGlobalPackage(root, platform)) continue;
+        const real = realpathSync(root);
+        const version = readJson<{ version?: unknown; }>(join(root, "package.json"))?.version;
+        if (seen.has(real) || typeof version !== "string") continue;
+        seen.add(real);
+        found.push({ prefix, root, node: join(prefix, win ? "node.exe" : join("bin", "node")), npmCli: join(modules, "npm", "bin", "npm-cli.js"), version });
     }
     return found;
 }
 
 /**
  * Bring every other Node version's enigma-cli to `version`, so no runtime on this machine keeps
- * running an older enigma than the one just installed. Each install is updated by its own node
- * and npm (argument array, no shell), pinned to the exact version rather than `@latest` so all
- * runtimes land on the same build. Returns one line per install it touched.
+ * running an older enigma than the one just installed. Each is updated in place from the verified
+ * release tarball; without one, or when that fails, by its own node and npm (argument array, no
+ * shell), pinned to the exact version so all land on the same build. Returns one line per install.
  */
 export function updateRuntimeInstalls(version: string, installs: RuntimeInstall[] = runtimeInstalls()): string[] {
     const lines: string[] = [];
@@ -456,23 +481,37 @@ export function updateRuntimeInstalls(version: string, installs: RuntimeInstall[
         if (!isNewer(version, install.version)) continue;
         // The verified release tarball when this version came from GitHub: it may not be on npm.
         const tarball = releaseTarballPath(version);
+        let inPlaceError = "";
+        if (existsSync(tarball)) {
+            try {
+                swapPackage(install.root, readFileSync(tarball));
+                lines.push(`${install.prefix}: enigma-cli ${install.version} -> ${version}`);
+                continue;
+            } catch (error) { inPlaceError = (error as Error).message; }
+        }
         const spec = existsSync(tarball) ? tarball : `enigma-cli@${version}`;
         const result = spawnSync(install.node, [install.npmCli, "i", "-g", spec, "--prefix", install.prefix], { stdio: ["ignore", "ignore", "pipe"], encoding: "utf8", windowsHide: true });
         if (result.status === 0) { lines.push(`${install.prefix}: enigma-cli ${install.version} -> ${version}`); continue; }
         const stderr = String(result.stderr || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-        const reason = result.error?.message ?? stderr.find((l) => /^npm (error|ERR!)/.test(l)) ?? stderr.find((l) => /Error\b/.test(l)) ?? stderr[0];
+        const reason = inPlaceError || (result.error?.message ?? stderr.find((l) => /^npm (error|ERR!)/.test(l)) ?? stderr.find((l) => /Error\b/.test(l)) ?? stderr[0]);
         lines.push(`${install.prefix}: still enigma-cli ${install.version}${reason ? ` (${reason})` : ""}; update it with that Node version active: ${UPDATE_COMMAND}`);
     }
     return lines;
 }
 
 /**
- * The enigma-cli version installed in the active npm global prefix, read from its package.json
- * after an update, or null when npm or the package cannot be read.
+ * The enigma-cli version now installed where this process came from, read from its package.json
+ * after an update, or null when it cannot be read. npm is asked for its global prefix only when
+ * this process does not come from a global package.
  */
 export function installedGlobalVersion(): string | null {
     const root = standaloneRoot();
     if (root) return release.currentStandaloneVersion(root);
+    const own = runningGlobalPackage();
+    if (own) {
+        const version = readJson<{ version?: unknown; }>(join(own, "package.json"))?.version;
+        return typeof version === "string" ? version : null;
+    }
     try {
         const root = spawnSync("npm", ["root", "-g"], { encoding: "utf8", shell: process.platform === "win32", windowsHide: true });
         if (root.status !== 0) return null;

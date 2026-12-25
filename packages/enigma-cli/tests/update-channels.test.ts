@@ -29,10 +29,10 @@ test("an unreadable registry is not trusted once the running version is known", 
     expect(updateChannels("1.81.0", null, "1.81.0")).toEqual(["release"]);
 });
 
-test("the newer channel goes first and an equal one is kept for a reinstall", () => {
+test("the newer channel goes first, and the release on a tie because it needs no npm", () => {
     expect(updateChannels("1.80.0", "1.81.0", "1.82.0")).toEqual(["release", "registry"]);
     expect(updateChannels("1.80.0", "1.82.0", "1.81.0")).toEqual(["registry", "release"]);
-    expect(updateChannels("1.82.0", "1.82.0", "1.82.0")).toEqual(["registry", "release"]);
+    expect(updateChannels("1.82.0", "1.82.0", "1.82.0")).toEqual(["release", "registry"]);
 });
 
 test("an older release is dropped while a current registry stays", () => {

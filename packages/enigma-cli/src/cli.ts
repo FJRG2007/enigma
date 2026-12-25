@@ -1215,7 +1215,7 @@ async function runUpdateCli(version: string, ref?: string | null): Promise<void>
     }
     // Self-update: ALWAYS reinstall enigma-cli@latest on an explicit `enigma update`, rather
     // than gating on a cached "is newer" check that a stale registry cache could get wrong.
-    // runUpdate() runs `npm cache clean --force` first, so the install ignores the npm cache.
+    // The verified GitHub release is swapped in place; npm is only the fallback.
     const s = p.spinner();
     s.start("Checking for the latest enigma-cli...");
     const latest = await updater.checkLatestNow(version);
@@ -1246,7 +1246,7 @@ async function runUpdateCli(version: string, ref?: string | null): Promise<void>
             for (const install of updater.runtimeInstalls().filter((i) => isNewer(target, i.version))) {
                 const rs = p.spinner();
                 rs.start(`Updating enigma-cli ${install.version} under ${install.prefix}...`);
-                rs.stop(`Other Node version: ${updater.updateRuntimeInstalls(target, [install]).join("; ")}`);
+                rs.stop(`Other install: ${updater.updateRuntimeInstalls(target, [install]).join("; ")}`);
             }
         }
     }

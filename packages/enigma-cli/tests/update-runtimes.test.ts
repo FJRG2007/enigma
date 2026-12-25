@@ -21,6 +21,7 @@ function nodeVersion(prefix: string, modules: string, node: string, enigma?: str
     if (!enigma) return;
     mkdirSync(join(prefix, modules, "enigma-cli"), { recursive: true });
     writeFileSync(join(prefix, modules, "enigma-cli", "package.json"), JSON.stringify({ name: "enigma-cli", version: enigma }));
+    writeFileSync(node.endsWith(".exe") ? join(prefix, "enigma.cmd") : join(prefix, "bin", "enigma"), "");
 }
 
 test("nvm-windows: one install per Node version that has enigma-cli", () => {
@@ -45,18 +46,18 @@ test("nvm: versions/node under NVM_DIR, falling back to ~/.nvm", () => {
     expect(runtimeInstalls({ HOME: home }, "linux").map((i) => i.version)).toEqual(["1.40.0"]);
 });
 
-test("no version manager, or an install missing its node, finds nothing", () => {
+test("no version manager finds nothing, and an install without its own node still counts", () => {
     expect(runtimeInstalls({}, "win32")).toEqual([]);
     expect(runtimeInstalls({ NVM_HOME: join(ROOT, "missing") }, "win32")).toEqual([]);
     const home = join(ROOT, "broken");
     nodeVersion(join(home, "v20.0.0"), "node_modules", "node.exe", "1.0.0");
     rmSync(join(home, "v20.0.0", "node.exe"));
-    expect(runtimeInstalls({ NVM_HOME: home }, "win32")).toEqual([]);
+    expect(runtimeInstalls({ NVM_HOME: home }, "win32").map((i) => i.version)).toEqual(["1.0.0"]);
 });
 
 test("only an older install is updated, and a failed update says how to finish it", () => {
     const prefix = join(ROOT, "nope");
-    const install = (version: string) => ({ prefix, node: join(prefix, "no-such-node.exe"), npmCli: join(prefix, "npm-cli.js"), version });
+    const install = (version: string) => ({ prefix, root: join(prefix, "node_modules", "enigma-cli"), node: join(prefix, "no-such-node.exe"), npmCli: join(prefix, "npm-cli.js"), version });
     expect(updateRuntimeInstalls("1.63.5", [install("1.63.5"), install("1.64.0")])).toEqual([]);
     const [line] = updateRuntimeInstalls("1.63.5", [install("1.56.1")]);
     expect(line).toContain("still enigma-cli 1.56.1");
