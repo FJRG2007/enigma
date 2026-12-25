@@ -3,7 +3,7 @@
  * OpenCode, Kimi Code) has a different headless invocation and output format, so an adapter isolates
  * "how to run it" and "how to read its output" behind one interface. The API server routes
  * every request to an adapter by the request's `model` field, so a single server can back
- * several agents at once (e.g. `model: "claude-sonnet-5"` -> Claude Code, `model: "codex"`
+ * several agents at once (e.g. `model: "claude-sonnet-5-6"` -> Claude Code, `model: "codex"`
  * -> Codex, `model: "opencode"` -> OpenCode).
  *
  * VERIFICATION STATUS: the Claude Code adapter is verified end-to-end against the real CLI.
@@ -82,10 +82,13 @@ export interface AgentAdapter {
  * caller names it. The list exists so a client that enumerates models sees the current ones, and
  * so the bare aliases (which do not start with `claude`) route here at all.
  */
-export const CLAUDE_MODELS = ["claude-opus-5", "claude-opus-4-8", "claude-sonnet-5", "claude-haiku-4-5", "claude-fable-5-1", "claude-fable-5", "opus", "sonnet", "haiku"];
+export const CLAUDE_MODELS = ["claude-fable-5-2", "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5", "claude-opus-5", "claude-sonnet-5", "claude-haiku-4-5", "fable", "opus", "sonnet", "haiku"];
 
-/** Default model when a request names none (or a foreign one) and routes to Claude Code. */
-export const DEFAULT_MODEL = "claude-opus-5";
+/**
+ * Default model when a request names none (or a foreign one) and routes to Claude Code. The alias,
+ * not an id: the installed CLI resolves it to its latest Opus, so the default cannot go stale here.
+ */
+export const DEFAULT_MODEL = "opus";
 
 /** Strip a `tool` / `tool:` / `tool/` routing prefix from a model id, returning the remainder (or null). */
 export function stripToolPrefix(model: string | null | undefined, tool: string): string | null {

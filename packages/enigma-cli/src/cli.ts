@@ -446,7 +446,7 @@ Commands:
   api                  Serve a local OpenAI-compatible API backed by your local coding agents
                        (Claude Code, and Codex/OpenCode/Kimi Code where installed) - all of their
                        tools/skills/MCP/sessions via the local CLI. One server, many backends:
-                       pick per request via the model field (claude-sonnet-5 | codex | opencode | kimi).
+                       pick per request via the model field (claude-sonnet-5-6 | codex | opencode | kimi).
                        Run requests under an account, profile or agent (e.g. Helio): --account,
                        --profile, --pack <agent> set the default; a request body can override
                        with account/profile/agent. --rotation <off|round-robin|least-used|fill-first|
@@ -831,7 +831,7 @@ down to the failures and the summary instead of head-and-tail truncated.
     api: `usage: enigma api [--port <n>] [--api-key <k>] [--tool <t>] [--account|--profile|--pack <name>] [--rotation <strategy>]
 Serve a local OpenAI-compatible API backed by your installed coding agents. Loopback only.
 Endpoints under /v1 (chat/completions, messages, models, sessions); pick the backend per
-request with the model field (claude-sonnet-5 | codex | opencode).
+request with the model field (claude-sonnet-5-6 | codex | opencode).
 
       --port <n>       Default: config apiPort, else 8000
       --api-key <k>    Required bearer key (or ENIGMA_API_KEY)
@@ -3188,7 +3188,7 @@ async function runApiCli(opts: CliOptions): Promise<number> {
     const agents = availableAdapters().map((a) => a.tool);
     console.log(`enigma api (default ${tool}) -> ${server.url}`);
     console.log(`OpenAI base URL: ${server.url}/v1${apiKey ? "  (Authorization: Bearer <key> required)" : "  (no auth - loopback only)"}`);
-    console.log(`Backends available: ${agents.length ? agents.join(", ") : "(none installed)"} - pick one per request via the model field (e.g. "claude-sonnet-5", "codex", "opencode").`);
+    console.log(`Backends available: ${agents.length ? agents.join(", ") : "(none installed)"} - pick one per request via the model field (e.g. "claude-sonnet-5-6", "codex", "opencode").`);
     const ctx = [pack && `agent ${pack}`, account && `account ${account}`, profile && `profile ${profile}`].filter(Boolean).join(", ");
     const perRequest = cfg.apiClientContext !== false ? " (override per request with account/profile/agent in the body)" : " (callers cannot pick an account: api-client-context is off)";
     if (rotation !== "off") console.log(`Accounts: ${rotation} rotation across ${pool.length ? pool.join(", ") : "every account"}, failing over on usage limits${perRequest}.`);

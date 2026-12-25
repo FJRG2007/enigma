@@ -23,6 +23,7 @@
  */
 
 import { homedir } from "node:os";
+import { createHash } from "node:crypto";
 import { join, sep } from "node:path";
 import { readConfig } from "./config";
 import { readProxyLimits } from "./proxy";
@@ -30,49 +31,70 @@ import { maybeProbeUsage } from "./claude-usage-api";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { claudeProjectsDirs, listJsonl, outranks, projectOf } from "./claude-transcripts";
 
-/** Per-model price in USD per MILLION tokens. Ported from references/repos/claude-usage. */
-export interface ModelPrice { input: number; output: number; cacheRead: number; cacheWrite: number; }
+/** Per-model price in USD per MILLION tokens. `cacheWrite` is the 5-minute TTL. */
+export interface ModelPrice { input: number; output: number; cacheRead: number; cacheWrite: number; /** Prices of a request whose prompt is longer than `above` tokens. */ long?: { above: number; } & Omit<ModelPrice, "long">; }
 
 /**
- * USD per 1M tokens, by exact model id. Anthropic does not expose per-message cost in the
- * transcript, so cost is an ESTIMATE from this table; unknown models cost 0 (e.g. a
- * subscription-only or future id). Cache-read is far cheaper than fresh input, cache-write
- * (5m TTL creation) a touch dearer - the table reflects that.
+ * USD per 1M tokens, by exact model id, from platform.claude.com/docs/en/about-claude/pricing
+ * (read 2026-12-25). Anthropic does not expose per-message cost in the transcript, so cost is an
+ * ESTIMATE from this table. An id it does not list is priced as the newest model of its family
+ * (LATEST_OF_FAMILY); one of no known family costs 0.
  */
 export const PRICING: Record<string, ModelPrice> = {
-    // Fable 5.1 prices like Fable 5 except on cache reads, which are $0.25/MTok rather than $1.
+    "claude-fable-5-2": { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10 },
+    "claude-mythos-5-2": { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10 },
     "claude-fable-5-1": { input: 10, output: 50, cacheRead: 0.25, cacheWrite: 12.5 },
     "claude-mythos-5-1": { input: 10, output: 50, cacheRead: 0.25, cacheWrite: 12.5 },
     "claude-fable-5": { input: 10, output: 50, cacheRead: 1.0, cacheWrite: 12.5 },
     "claude-mythos-5": { input: 10, output: 50, cacheRead: 1.0, cacheWrite: 12.5 },
+    "claude-opus-5-6": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
+    "claude-opus-5-5": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
     "claude-opus-5": { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
     "claude-opus-4-8": { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
     "claude-opus-4-7": { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
     "claude-opus-4-6": { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
     "claude-opus-4-5": { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
-    "claude-sonnet-4-7": { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+    "claude-sonnet-5-6": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+    "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+    "claude-sonnet-5": { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
     "claude-sonnet-4-6": { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
     "claude-sonnet-4-5": { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
-    "claude-haiku-4-7": { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 },
-    "claude-haiku-4-6": { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 },
+    "claude-haiku-5-5": { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125, long: { above: 100_000, input: 0.5, output: 2.5, cacheRead: 0.05, cacheWrite: 0.625 } },
     "claude-haiku-4-5": { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 },
 };
 
-/** Per-model price, matched exactly then by family prefix (opus/sonnet/haiku), else null. */
+/** The newest listed model of each family, whose price an unlisted id of that family gets. */
+const LATEST_OF_FAMILY: Record<string, string> = {
+    fable: "claude-fable-5-2",
+    mythos: "claude-mythos-5-2",
+    opus: "claude-opus-5-6",
+    sonnet: "claude-sonnet-5-6",
+    haiku: "claude-haiku-5-5",
+};
+
+/** Fingerprint of the prices: a cached file aggregate holds costs, so new prices must recompute it. */
+const PRICES_KEY = createHash("sha1").update(JSON.stringify([PRICING, LATEST_OF_FAMILY])).digest("hex").slice(0, 12);
+
+/** Per-model price: the exact id, a dated id (`claude-haiku-4-5-20251001`), then its family, else null. */
 export function priceFor(model: string): ModelPrice | null {
-    if (PRICING[model]) return PRICING[model];
     const m = model.toLowerCase();
-    if (m.includes("opus")) return PRICING["claude-opus-4-8"];
-    if (m.includes("sonnet")) return PRICING["claude-sonnet-4-6"];
-    if (m.includes("haiku")) return PRICING["claude-haiku-4-5"];
-    return null;
+    const exact = PRICING[m] ?? PRICING[m.replace(/-\d{8}$/, "")];
+    if (exact) return exact;
+    const family = Object.keys(LATEST_OF_FAMILY).find((f) => m.includes(f));
+    return family ? PRICING[LATEST_OF_FAMILY[family]!]! : null;
 }
 
-/** Estimated USD cost of one message's token counts under its model's price. */
-export function costOf(model: string, b: { input: number; output: number; cacheRead: number; cacheCreation: number; }): number {
-    const p = priceFor(model);
-    if (!p) return 0;
-    return b.input * p.input / 1e6 + b.output * p.output / 1e6 + b.cacheRead * p.cacheRead / 1e6 + b.cacheCreation * p.cacheWrite / 1e6;
+/**
+ * Estimated USD cost of ONE message's token counts under its model's price (one message, because a
+ * tiered model is priced by the size of each prompt). `cacheCreation1h` is the part of
+ * `cacheCreation` written with the 1-hour TTL, which costs twice the input price on every model.
+ */
+export function costOf(model: string, b: { input: number; output: number; cacheRead: number; cacheCreation: number; cacheCreation1h?: number; }): number {
+    const base = priceFor(model);
+    if (!base) return 0;
+    const p = base.long && b.input + b.cacheRead + b.cacheCreation > base.long.above ? base.long : base;
+    const hour = Math.min(b.cacheCreation1h ?? 0, b.cacheCreation);
+    return (b.input * p.input + b.output * p.output + b.cacheRead * p.cacheRead + (b.cacheCreation - hour) * p.cacheWrite + hour * p.input * 2) / 1e6;
 }
 
 /** Token counts (and estimated cost) for one bucket (a day, hour, model, project, or total). */
@@ -200,6 +222,8 @@ interface UsageEvent { t: number; tok: number; cost: number; }
 interface FileAgg {
     mtime: number;
     size: number;
+    /** PRICES_KEY the costs below were computed with. */
+    prices?: string;
     byDay: Record<string, UsageBucket>;
     byModel: Record<string, UsageBucket>;
     byHour: Record<string, UsageBucket>;
@@ -325,7 +349,8 @@ function aggregateFile(path: string): Omit<FileAgg, "mtime" | "size" | "sessionF
             messages: 1,
             cost: 0,
         };
-        b.cost = costOf(model, b);
+        const ttl = (msg.usage as { cache_creation?: { ephemeral_1h_input_tokens?: number; }; }).cache_creation;
+        b.cost = costOf(model, { ...b, cacheCreation1h: ttl?.ephemeral_1h_input_tokens || 0 });
         foldInto(byDay, day, b);
         foldInto(byModel, model, b);
         if (hour !== "??") foldInto(byHour, hour, b);
@@ -546,9 +571,9 @@ export function buildUsage(): UsageReport {
     for (const file of counted.values()) {
         const sessionFile = !file.path.replace(/\\/g, "/").includes("/subagents/");
         const hit = prev[file.path];
-        const agg: FileAgg = (hit && hit.mtime === file.mtimeMs && hit.size === file.size && Array.isArray(hit.events) && hit.byDayModel)
+        const agg: FileAgg = (hit && hit.prices === PRICES_KEY && hit.mtime === file.mtimeMs && hit.size === file.size && Array.isArray(hit.events) && hit.byDayModel)
             ? hit
-            : { mtime: file.mtimeMs, size: file.size, sessionFile, ...aggregateFile(file.path) };
+            : { mtime: file.mtimeMs, size: file.size, prices: PRICES_KEY, sessionFile, ...aggregateFile(file.path) };
         next[file.path] = agg;
         foldFile(global, agg, file.path, file.root, file.account, now);
         foldFile(perAccount.get(file.account)!, agg, file.path, file.root, file.account, now);

@@ -6,6 +6,7 @@ Every entry keeps the measurement the diagnosis rests on, so a later change can 
 
 | Bug | Symptom it caused | State |
 | --- | --- | --- |
+| [Estimated Claude cost used the prices of older models](usage-cost-with-old-model-prices.md) | The Usage view overpriced Opus 5.5/5.6 and Sonnet 5.x and showed no cost for Fable 5.2 | Fixed |
 | [Codex on Windows asks for approvals although the bypass is on](codex-windows-sandbox-prompt-undoes-bypass.md) | The first session in a folder ran in the workspace sandbox with approvals, despite full access in `config.toml` | Fixed |
 | [A new release breaks every install until its assets are uploaded](release-latest-before-assets.md) | Installs and `enigma update` got a 404 from the moment a release was created, for good when a build failed | Fixed |
 | [Every hook fails with `enigma: command not found` on Windows](windows-hooks-enigma-not-found.md) | After installing with `install.ps1`, each Claude Code hook printed exit 127 and no enigma guard ran | Fixed |

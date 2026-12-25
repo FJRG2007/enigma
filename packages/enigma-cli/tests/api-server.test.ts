@@ -116,14 +116,14 @@ test("agents.resolveAdapter routes by model, defaulting to the given tool", () =
     expect(agents.resolveAdapter(null, "claude").tool).toBe("claude");
 });
 
-test("agents.DEFAULT_MODEL is Opus and the claude adapter falls back to it", () => {
-    expect(agents.DEFAULT_MODEL).toBe("claude-opus-5");
+test("agents.DEFAULT_MODEL is the Opus alias and the claude adapter falls back to it", () => {
+    expect(agents.DEFAULT_MODEL).toBe("opus");
     const claude = agents.adapterFor("claude")!;
     // A bare "claude" or a foreign model routes to Claude but uses the default model.
     const bare = claude.build("hi", { model: "claude" });
-    expect(bare.args[bare.args.indexOf("--model") + 1]).toBe("claude-opus-5");
+    expect(bare.args[bare.args.indexOf("--model") + 1]).toBe("opus");
     const foreign = claude.build("hi", { model: "gpt-4o" });
-    expect(foreign.args[foreign.args.indexOf("--model") + 1]).toBe("claude-opus-5");
+    expect(foreign.args[foreign.args.indexOf("--model") + 1]).toBe("opus");
 });
 
 // A model released after CLAUDE_MODELS was written still routes and is forwarded verbatim: the

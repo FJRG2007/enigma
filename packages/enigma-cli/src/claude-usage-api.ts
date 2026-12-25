@@ -36,7 +36,7 @@ const PROBE_UA = "claude-code/2.1.5";
 /** Minimum gap between probes; the headers move slowly and the call costs quota. */
 const PROBE_INTERVAL_MS = 180_000;
 /** Cheapest model: the body is throwaway, we only want the rate-limit response headers. */
-const PROBE_MODEL = "claude-haiku-4-5-20251001";
+const PROBE_MODEL = "claude-haiku-5-5";
 
 /** One Claude config dir that may hold OAuth credentials (default + managed accounts). */
 interface CredSource { account: string; dir: string; }

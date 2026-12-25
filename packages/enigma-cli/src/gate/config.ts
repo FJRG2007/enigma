@@ -241,7 +241,7 @@ fix_policy: assisted
 # agent_args_override:
 #   codex:
 #     - -m
-#     - gpt-5.4
+#     - gpt-6.2-sol
 
 # Per-step flags, layered over agent_args_override (optional, global only).
 # review is where the judgment is; test, document and lint are mechanical, and
@@ -250,9 +250,9 @@ fix_policy: assisted
 # its own flags; a step absent from the map keeps the agent-wide ones.
 # agent_step_args_override:
 #   claude:
-#     test: ["--model", "claude-sonnet-5"]
-#     document: ["--model", "claude-sonnet-5"]
-#     lint: ["--model", "claude-sonnet-5"]
+#     test: ["--model", "sonnet"]
+#     document: ["--model", "sonnet"]
+#     lint: ["--model", "sonnet"]
 #
 # Maximum follow-up auto-fix attempts per step (0 = disabled after the initial pass)
 # Document fixes are attempted during the initial document pass.

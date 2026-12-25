@@ -15,7 +15,7 @@ import { readOAuthToken } from "./claude-usage-api";
 import { readConfig, getRecallApiKey } from "./config";
 
 const UA = "claude-code/2.1.5";
-export const DEFAULT_CLAUDE_MODEL = "claude-haiku-4-5-20251001";
+export const DEFAULT_CLAUDE_MODEL = "claude-haiku-5-5";
 const DEFAULT_OPENAI_MODEL = "gpt-4o-mini";
 
 export interface Provider { kind: "anthropic-oauth" | "anthropic-key" | "openai"; base: string; key: string; model: string; }

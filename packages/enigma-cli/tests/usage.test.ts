@@ -276,3 +276,35 @@ test("empty when there are no transcripts", () => {
         rmSync(empty, { recursive: true, force: true });
     }
 });
+
+test("current models carry their published price, and an unlisted one its family's newest", () => {
+    const million = { input: 0, output: 0, cacheRead: 1_000_000, cacheCreation: 0 };
+    expect(costOf("claude-opus-5-6", million)).toBeCloseTo(0.2, 6);
+    expect(costOf("claude-sonnet-5-6", million)).toBeCloseTo(0.1, 6);
+    // Used to cost nothing: no family fallback covered Fable.
+    expect(costOf("claude-fable-5-2", million)).toBeCloseTo(0.2, 6);
+    expect(priceFor("claude-opus-9-9")).toEqual(priceFor("claude-opus-5-6"));
+    expect(priceFor("claude-haiku-4-5-20251001")).toEqual(priceFor("claude-haiku-4-5"));
+});
+
+test("a 1-hour cache write costs twice the input price, and Haiku 5.5 prices long prompts apart", () => {
+    const write = { input: 0, output: 0, cacheRead: 0, cacheCreation: 1_000_000 };
+    expect(costOf("claude-opus-5-6", write)).toBeCloseTo(5, 6);
+    expect(costOf("claude-opus-5-6", { ...write, cacheCreation1h: 1_000_000 })).toBeCloseTo(8, 6);
+    expect(costOf("claude-haiku-5-5", { input: 100_000, output: 0, cacheRead: 0, cacheCreation: 0 })).toBeCloseTo(0.01, 6);
+    expect(costOf("claude-haiku-5-5", { input: 100_001, output: 0, cacheRead: 0, cacheCreation: 0 })).toBeCloseTo(0.05, 5);
+});
+
+test("a cached aggregate priced with an older table is recomputed", async () => {
+    const file = join(homedir(), ".enigma", "usage-cache.json"); // the path usage.ts resolves (see the note on bun-linux above)
+    const day = "2026-06-09";
+    const dir = join(HOME, ".claude", "projects", "proj-reprice");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "s.jsonl"), `${assistant(`${day}T10:00:00Z`, "rp_1", "claude-opus-5-6", { input_tokens: 1_000_000, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 })}\n`);
+    expect(buildUsage().byDay[day]!.cost).toBeCloseTo(4, 6);
+    // The same cache as an older enigma left it: no price key, and that version's cost.
+    const cache = JSON.parse(readFileSync(file, "utf8"));
+    for (const agg of Object.values(cache) as Array<{ prices?: string; byDay: Record<string, { cost: number; }>; }>) { delete agg.prices; if (agg.byDay[day]) agg.byDay[day]!.cost = 99; }
+    writeFileSync(file, JSON.stringify(cache));
+    expect(buildUsage().byDay[day]!.cost).toBeCloseTo(4, 6);
+});
