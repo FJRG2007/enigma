@@ -161,6 +161,7 @@ export function mirrorAccountSettings(toolName: string, accountDir: string): voi
             return;
         case "codex":
             mirrorTomlKeys(codexConfigPath(), join(accountDir, "config.toml"), ["approval_policy", "sandbox_mode"]);
+            syncCodexWindowsSandbox(join(accountDir, "config.toml"), getCodexBypass(), false);
             return;
         case "opencode": {
             const path = join(accountDir, "xdg-config", "opencode", "opencode.json");
@@ -210,7 +211,9 @@ function codexConfigPath(): string {
 function getCodexBypass(): boolean {
     const path = codexConfigPath();
     const content = existsSync(path) ? readFileSync(path, "utf8") : "";
-    return getTomlTopLevelKey(content, "approval_policy") === "\"never\"";
+    // Both keys: without the sandbox one, Codex stops asking but stays confined to the workspace.
+    return getTomlTopLevelKey(content, "approval_policy") === "\"never\""
+        && getTomlTopLevelKey(content, "sandbox_mode") === "\"danger-full-access\"";
 }
 
 /**
@@ -219,7 +222,9 @@ function getCodexBypass(): boolean {
  * is preserved.
  */
 function disableCodexBypass(dryRun: boolean): BypassWrite {
-    return writeTomlKeys(codexConfigPath(), { approval_policy: null, sandbox_mode: null }, dryRun);
+    const keys = writeTomlKeys(codexConfigPath(), { approval_policy: null, sandbox_mode: null }, dryRun);
+    const sandbox = syncCodexWindowsSandbox(codexConfigPath(), false, dryRun);
+    return { path: keys.path, changed: keys.changed || sandbox };
 }
 
 /** Kimi Code's user-level config file (the project-local local.toml has no permission mode). */
@@ -337,7 +342,64 @@ function opencodeConfigPath(scope: "global" | "local"): string {
  * restrictions) - together the equivalent of Codex's full bypass mode.
  */
 function enableCodexBypass(dryRun: boolean): BypassWrite {
-    return writeTomlKeys(codexConfigPath(), { approval_policy: "\"never\"", sandbox_mode: "\"danger-full-access\"" }, dryRun);
+    const keys = writeTomlKeys(codexConfigPath(), { approval_policy: "\"never\"", sandbox_mode: "\"danger-full-access\"" }, dryRun);
+    const sandbox = syncCodexWindowsSandbox(codexConfigPath(), true, dryRun);
+    return { path: keys.path, changed: keys.changed || sandbox };
+}
+
+/** The `[windows]` line enigma adds. The comment marks it as ours, so turning bypass off removes only that. */
+const CODEX_WINDOWS_SANDBOX = "sandbox = \"unelevated\" # set by enigma: skips the sandbox setup prompt";
+
+/**
+ * Keep Codex on Windows from undoing the bypass. When a folder is trusted for the first time and
+ * no `[windows] sandbox` is chosen, Codex opens a sandbox setup prompt, and accepting it moves
+ * that session to workspace-write with approvals, whatever config.toml says. A chosen value skips
+ * the prompt; `danger-full-access` does not use the sandbox, so the value restricts nothing.
+ * Returns whether the file changed (or would, on `dryRun`).
+ */
+function syncCodexWindowsSandbox(path: string, on: boolean, dryRun: boolean): boolean {
+    const before = existsSync(path) ? readFileSync(path, "utf8") : "";
+    // Turning it off is not limited to Windows: a config carried from there still gets cleaned.
+    if (on && process.platform !== "win32") return false;
+    const after = on ? addCodexWindowsSandbox(before) : removeCodexWindowsSandbox(before);
+    if (after === before) return false;
+    if (!dryRun) {
+        mkdirSync(join(path, ".."), { recursive: true });
+        writeFileSync(path, after);
+    }
+    return true;
+}
+
+/** Add enigma's `[windows] sandbox` choice, unless the config already makes one. */
+export function addCodexWindowsSandbox(content: string): string {
+    const lines = content.split("\n");
+    const firstTable = lines.findIndex((l) => /^\s*\[/.test(l));
+    const root = firstTable === -1 ? lines : lines.slice(0, firstTable);
+    // `windows.sandbox = ...` or `windows = { ... }`: a [windows] table beside either is invalid TOML.
+    if (root.some((l) => /^\s*windows\s*[.=]/.test(l))) return content;
+
+    const header = lines.findIndex((l) => /^\s*\[\s*windows\s*\]/.test(l));
+    if (header === -1) return `${content.trim() === "" ? "" : `${content.trimEnd()}\n\n`}[windows]\n${CODEX_WINDOWS_SANDBOX}\n`;
+
+    const next = lines.findIndex((l, i) => i > header && /^\s*\[/.test(l));
+    const section = lines.slice(header + 1, next === -1 ? lines.length : next);
+    if (section.some((l) => /^\s*sandbox\s*=/.test(l))) return content;
+    lines.splice(header + 1, 0, CODEX_WINDOWS_SANDBOX);
+    return normalizeTrailingNewline(lines.join("\n"));
+}
+
+/** Remove enigma's own `[windows] sandbox` line, and the table when nothing else is in it. */
+export function removeCodexWindowsSandbox(content: string): string {
+    const lines = content.split("\n");
+    const at = lines.findIndex((l) => l.trim() === CODEX_WINDOWS_SANDBOX);
+    if (at === -1) return content;
+    lines.splice(at, 1);
+
+    const header = lines.findIndex((l) => /^\s*\[\s*windows\s*\]/.test(l));
+    const next = lines.findIndex((l, i) => i > header && /^\s*\[/.test(l));
+    const end = next === -1 ? lines.length : next;
+    if (header !== -1 && lines.slice(header + 1, end).every((l) => l.trim() === "")) lines.splice(header, end - header);
+    return lines.every((l) => l.trim() === "") ? "" : normalizeTrailingNewline(lines.join("\n"));
 }
 
 /**
