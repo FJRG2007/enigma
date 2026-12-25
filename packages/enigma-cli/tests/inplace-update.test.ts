@@ -196,13 +196,15 @@ test("a launch between the two version files waits for the second instead of dow
     writeFileSync(`${binary}.sha256`, "f".repeat(64));
     writeFileSync(join(root, "bin", "checksums.json"), JSON.stringify({ [`enigma-${process.platform}-${process.arch}${WIN ? ".exe" : ""}`]: "f".repeat(64) }));
     writeFileSync(join(root, "package.json"), JSON.stringify({ name: "enigma-cli", version: "4.0.0", type: "module" }));
-    // The first look must happen before the switch: preload a hook that switches once it has read 4.0.0.
+    // The switch happens when the launcher starts its wait, so its first look always sees 4.0.0.
     const preload = join(HOME, "switch.cjs");
     writeFileSync(preload, `
         const fs = require("node:fs"), manifest = ${JSON.stringify(join(root, "package.json"))};
-        setTimeout(() => fs.writeFileSync(manifest, JSON.stringify({ name: "enigma-cli", version: "5.0.0", type: "module" })), 0).unref();
         const real = globalThis.setTimeout; let waited = false;
-        globalThis.setTimeout = (fn, ms, ...rest) => { waited ||= ms === 300; return real(fn, ms, ...rest); };
+        globalThis.setTimeout = (fn, ms, ...rest) => {
+            if (ms === 300) { waited = true; fs.writeFileSync(manifest, JSON.stringify({ name: "enigma-cli", version: "5.0.0", type: "module" })); }
+            return real(fn, ms, ...rest);
+        };
         process.on("exit", () => process.stderr.write("waited=" + waited));`);
     const child = spawn("node", ["-r", preload, join(root, "bin", "enigma.mjs"), "--version"], { windowsHide: true, env: { ...process.env, ENIGMA_DOWNLOAD_BASE: "https://127.0.0.1:9" } });
     let out = "";
