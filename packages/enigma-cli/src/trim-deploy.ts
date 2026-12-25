@@ -24,6 +24,7 @@ import { enigmaHome } from "./util";
 import { join, dirname } from "node:path";
 import { applyKimiHook } from "./kimi-hooks";
 import { claudeGlobalSettings } from "./claude-hooks";
+import { refreshCodexTurnHooks } from "./codex-hooks";
 import { readConfig, setEnigmaToggle } from "./config";
 import { applyClaudePostEditHook } from "./post-edit-deploy";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -125,6 +126,7 @@ function kimiGlobalConfig(): string {
 export function applyTrimWiring(): void {
     const on = isTrimOn();
     applyClaudePostEditHook(claudeGlobalSettings());
+    refreshCodexTurnHooks();
     applyOpencodeTrimPlugin(opencodeGlobalConfig(), on);
     applyKimiTrimHook(kimiGlobalConfig(), on);
 }

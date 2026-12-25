@@ -32,6 +32,7 @@ import { join, dirname } from "node:path";
 import * as release from "./release-fetch";
 import { applyKimiHook } from "./kimi-hooks";
 import { spawnSync } from "node:child_process";
+import { refreshCodexTurnHooks } from "./codex-hooks";
 import { readConfig, setEnigmaToggle } from "./config";
 import { applyClaudePostEditHook } from "./post-edit-deploy";
 import { isDir, isOffline, enigmaHome, spawnSelfDetached } from "./util";
@@ -225,6 +226,7 @@ export function applyLintWiring(): void {
     // or the graph are still using, which is what reconciling it (rather than removing it) gets
     // right.
     applyClaudePostEditHook(claudeGlobalSettings());
+    refreshCodexTurnHooks();
     applyOpencodePlugin(opencodeGlobalConfig(), on);
     applyKimiLintHook(kimiGlobalConfig(), on);
 }

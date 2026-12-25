@@ -48,7 +48,7 @@ The sweep runs inside the turn-end completion hook (see <a href={docHref("concep
 
 - **Claude Code** - a `PostToolUse` hook (matcher `Edit|Write|MultiEdit|NotebookEdit`) for the edit stage, and the turn-end `Stop` hook for the diff-stage sweep.
 - **opencode** - an auto-loaded plugin that runs after each write/edit, through the same hidden hook Claude Code calls - so a diff-stage fixer still repairs what it can there. It has no turn-end hook that can answer the model, so an unrepaired diff-stage finding is never reported.
-- **Codex** has no per-edit hook mechanism, so it is skipped (like auto-lint).
+- **Codex** - a `PostToolUse` hook on `apply_patch` in `~/.codex/hooks.json`, run once for every file the patch writes, and the turn-end `Stop` hook. Codex runs a hook only after you trust it once with `/hooks`. An edit made from a shell command is only seen at turn end.
 - **Commit / CI backstop** - `enigma security` also copies the engine into `.githooks/`, so the same rules block a commit even if the agent hook was off or bypassed. Diff-stage rules stand down here: they are written for the lines a change added, not for a whole file.
 
 ## What it keeps skipping

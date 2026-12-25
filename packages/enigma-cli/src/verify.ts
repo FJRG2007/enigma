@@ -2475,9 +2475,10 @@ let hookSink = (text: string): void => { process.stderr.write(text); };
  * notice carrying the whole audit text (seen live with the JSON block on Claude Code 2.1.293),
  * while additionalContext keeps the turn going under the same loop protections without that
  * notice (hooks reference, Stop decision control). The audit is instructions for the model; the
- * user only needs the reply it produces.
+ * user only needs the reply it produces. Codex has no such field on `Stop`: there the turn goes on
+ * through `decision: "block"`, whose reason it feeds back as a prompt.
  */
-export function runVerifyHookJson(payload?: string): number {
+export function runVerifyHookJson(payload?: string, host: "claude" | "codex" = "claude"): number {
     const out: string[] = [];
     const previous = hookSink;
     hookSink = (text) => { out.push(text); };
@@ -2487,7 +2488,8 @@ export function runVerifyHookJson(payload?: string): number {
     const text = out.join("").trim();
     if (code === 2) {
         const additionalContext = text || "enigma verify denied this stop.";
-        process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: "Stop", additionalContext } })}\n`);
+        const answer = host === "codex" ? { decision: "block", reason: additionalContext } : { hookSpecificOutput: { hookEventName: "Stop", additionalContext } };
+        process.stdout.write(`${JSON.stringify(answer)}\n`);
         return 0;
     }
     if (text) process.stderr.write(`${text}\n`);
@@ -2495,7 +2497,7 @@ export function runVerifyHookJson(payload?: string): number {
 }
 
 /**
- * Turn-end hook entry. Reads a Claude Code `Stop` payload (from `payload` or stdin) and
+ * Turn-end hook entry. Reads a Claude Code or Codex `Stop` payload (from `payload` or stdin) and
  * returns the process exit code: 2 when a completion claim is contradicted by evidence
  * (stderr is fed back to the model and the stop is denied), else 0.
  */

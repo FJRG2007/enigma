@@ -25,6 +25,7 @@
 import { enigmaHome } from "./util";
 import { join, dirname } from "node:path";
 import { claudeGlobalSettings } from "./claude-hooks";
+import { refreshCodexTurnHooks } from "./codex-hooks";
 import { readConfig, setEnigmaToggle } from "./config";
 import { applyClaudePostEditHook } from "./post-edit-deploy";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -104,6 +105,7 @@ function opencodeGlobalConfig(): string {
  */
 export function applyGuardrailsWiring(): void {
     applyClaudePostEditHook(claudeGlobalSettings());
+    refreshCodexTurnHooks();
     applyOpencodeGuardrailsPlugin(opencodeGlobalConfig(), isGuardrailsOn());
 }
 

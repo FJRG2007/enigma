@@ -101,8 +101,9 @@ Be aware of what that does **not** cover. A command like `npm test` names an ent
 
 ## Where it runs
 
-- **Claude Code** - a `Stop` hook, the one documented turn-end hook that can deny a stop.
-- **Codex** has no turn-end hook, and **opencode**'s `session.idle` event has no documented way to block a turn or return anything to the model. Wiring either would only pretend to gate them. Both are covered by `enigma verify` plus the always-on memory rule instead, which is persuasion rather than enforcement, and is described as such.
+- **Claude Code** - a `Stop` hook that can deny a stop.
+- **Codex** - a `Stop` hook in `~/.codex/hooks.json`, which can also deny a stop. Codex runs a hook only after you trust it once with `/hooks`.
+- **opencode**'s `session.idle` event has no documented way to block a turn or return anything to the model, so wiring it would only pretend to gate it. It is covered by `enigma verify` plus the always-on memory rule instead, which is persuasion rather than enforcement.
 
 ## What it does not do
 

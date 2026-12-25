@@ -19,6 +19,7 @@
 
 import { join } from "node:path";
 import { enigmaHome } from "./util";
+import { refreshCodexTurnHooks } from "./codex-hooks";
 import { readConfig, setEnigmaToggle } from "./config";
 import { applyClaudePostEditHook } from "./post-edit-deploy";
 import { applyClaudeHook, claudeGlobalSettings } from "./claude-hooks";
@@ -83,6 +84,7 @@ export function applyClaudeCodeGraphHooks(settingsPath: string, on: boolean): bo
  */
 export function applyCodeGraphWiring(): void {
     applyClaudeCodeGraphHooks(claudeGlobalSettings(), isCodeGraphOn());
+    refreshCodexTurnHooks();
 }
 
 /**

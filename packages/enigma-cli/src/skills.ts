@@ -35,6 +35,7 @@ import { applyHandoffWiring, mirrorHandoffWiring } from "./handoff-deploy";
 import { applyCiWatchWiring, mirrorCiWatchWiring } from "./ci-watch-deploy";
 import { applySubagentWiring, mirrorSubagentWiring } from "./subagent-deploy";
 import { applyCodeGraphWiring, mirrorCodeGraphWiring } from "./codegraph-deploy";
+import { applyCodexTurnHooks, codexHooksPath, refreshCodexTurnHooks } from "./codex-hooks";
 import { applyVerifyWiring, isVerifyOn, mirrorVerifyWiring } from "./verify-deploy";
 import { applyGuardrailsWiring, mirrorGuardrailsWiring } from "./guardrails-deploy";
 import { resolveBypassSelection, applyBypass, ensureCodexBypassSandbox, mirrorAccountSettings } from "./permissions";
@@ -1400,7 +1401,10 @@ export async function installSkills(opts: InstallOptions, interactive: boolean, 
         }
         // The browser guard for the agents Claude's settings.json does not cover (applyClaudeConfig wires Claude).
         for (const agent of chosenAgents) {
-            if (agent.name === "claude" || opts.dryRun || skipped("browser-guard") || !applyBrowserGuardGlobal(agent.name)) continue;
+            if (agent.name === "claude" || opts.dryRun) continue;
+            let wired = !skipped("browser-guard") && applyBrowserGuardGlobal(agent.name);
+            if (agent.name === "codex" && !skipped("verify") && isDir(dirname(codexHooksPath()))) wired = applyCodexTurnHooks(codexHooksPath()) || wired;
+            if (!wired) continue;
             reporter.info(agent.name === "codex" ? CODEX_TRUST_NOTICE : `${agent.label}: a shell command that would open a visible browser window is now refused (agents test headless).`);
         }
         if (changed.length) {
@@ -1765,7 +1769,14 @@ export function syncDeployed(agentNames?: string[]): string[] {
         // so without this an account could stay unguarded indefinitely.
         if (hasDeployment(agent, "global")) {
             let wired = applyBrowserGuardGlobal(agent.name);
-            try { for (const a of listAccounts(agent.name)) wired = mirrorBrowserGuardWiring(agent.name, a.dir) || wired; } catch { /* a tool without accounts */ }
+            // Codex's completion gate and post-edit steps ride with it, for the same reason.
+            if (agent.name === "codex") wired = refreshCodexTurnHooks() || wired;
+            try {
+                for (const a of listAccounts(agent.name)) {
+                    wired = mirrorBrowserGuardWiring(agent.name, a.dir) || wired;
+                    if (agent.name === "codex") wired = applyCodexTurnHooks(join(a.dir, "hooks.json")) || wired;
+                }
+            } catch { /* a tool without accounts */ }
             if (wired && agent.name === "codex") notices.push(CODEX_TRUST_NOTICE);
         }
         // A project's own `.mcp.json` (or opencode/kimi file) wins over the global entry, and one an
@@ -1958,3 +1969,4 @@ export function syncAccount(toolName: string, dir: string): string[] {
     const total = changed + (mcpChanged ? 1 : 0);
     return total ? [`${agent.label}: ${total} item(s) updated (account)`] : [];
 }
+    if (toolName === "codex") applyCodexTurnHooks(join(dir, "hooks.json"));

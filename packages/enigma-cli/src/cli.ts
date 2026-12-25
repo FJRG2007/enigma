@@ -3413,7 +3413,7 @@ export async function run(argv: string[]): Promise<void> {
         let payload = "";
         try { payload = readFileSync(0, "utf8"); } catch { /* no stdin */ }
         const { runVerifyHookJson } = await import("./verify");
-        process.exit(runVerifyHookJson(payload));
+        process.exit(runVerifyHookJson(payload, argv[1] === "codex" ? "codex" : "claude"));
     }
     // Hidden: the gate post-receive hook invokes this to notify the daemon of a
     // push. Non-blocking by the hook's contract; must not print to stdout noise.

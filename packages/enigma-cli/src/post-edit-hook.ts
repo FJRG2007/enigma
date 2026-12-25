@@ -31,8 +31,10 @@
  * about to redo the write, so the graph note would be describing an edit that is being taken back.
  */
 
+import { resolve } from "node:path";
+
 /**
- * Run the enabled post-edit steps against one PostToolUse payload.
+ * Run the enabled post-edit steps against one PostToolUse payload, from Claude Code or Codex.
  *
  * Every step fails soft. This hook rides along inside someone's turn and none of its four jobs is
  * a dependency of that turn succeeding, so a step that throws is dropped rather than surfaced. The
@@ -40,6 +42,50 @@
  * of the channel.
  */
 export async function runPostEditHook(payload: string): Promise<number> {
+    const patch = patchPayloads(payload);
+    if (!patch) return runPostEditSteps(payload);
+    // Codex reads a hook's stdout as ONE JSON object, while the steps write notes and one object
+    // per file. Collected here and handed over as a single `additionalContext`.
+    const notes: string[] = [];
+    const write = process.stdout.write;
+    process.stdout.write = ((chunk: unknown) => { notes.push(hookNote(String(chunk))); return true; }) as typeof process.stdout.write;
+    let code = 0;
+    try { for (const one of patch) if (await runPostEditSteps(one) === 2) code = 2; }
+    finally { process.stdout.write = write; }
+    const additionalContext = notes.filter(Boolean).join("\n");
+    // On a block the model reads stderr, and Codex ignores stdout.
+    if (code !== 2 && additionalContext) process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext } })}\n`);
+    return code;
+}
+
+/**
+ * One payload per file for a Codex `apply_patch` call, whose input is the patch text and may write
+ * several files, or null for any other tool. The steps only need the path: what the edit changed
+ * comes from git. A deleted file has nothing left to check.
+ */
+export function patchPayloads(payload: string): string[] | null {
+    let input: { tool_name?: unknown; cwd?: unknown; tool_input?: { command?: unknown; }; };
+    try { input = JSON.parse(payload); } catch { return null; }
+    if (input?.tool_name !== "apply_patch" || typeof input.tool_input?.command !== "string") return null;
+    const cwd = typeof input.cwd === "string" ? input.cwd : process.cwd();
+    const files: string[] = [];
+    for (const line of input.tool_input.command.split(/\r?\n/)) {
+        const m = /^\*\*\* (Add File|Update File|Move to): (.+?)\s*$/.exec(line);
+        if (!m) continue;
+        // A move writes its target; the path named by the `Update File` line before it is gone.
+        if (m[1] === "Move to") files.pop();
+        files.push(resolve(cwd, m[2]!));
+    }
+    return [...new Set(files)].map((file_path) => JSON.stringify({ ...input, tool_input: { file_path } }));
+}
+
+/** The text of one step's stdout: its `additionalContext` when it wrote the hook JSON, else as is. */
+function hookNote(chunk: string): string {
+    try { return String(JSON.parse(chunk).hookSpecificOutput.additionalContext); } catch { return chunk.trim(); }
+}
+
+/** The enabled steps over one edited file. */
+async function runPostEditSteps(payload: string): Promise<number> {
     let config;
     try {
         const { readConfig } = await import("./config");

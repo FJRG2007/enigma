@@ -275,8 +275,9 @@ export function userTyped(transcriptPath: string, needle: string): boolean | nul
  */
 function humanBlocks(line: string): string[] {
     if (!line.includes("\"user\"")) return [];
-    let entry: { type?: unknown; isMeta?: unknown; isSidechain?: unknown; message?: { role?: string; content?: unknown; }; };
+    let entry: { type?: unknown; isMeta?: unknown; isSidechain?: unknown; payload?: unknown; message?: { role?: string; content?: unknown; }; };
     try { entry = JSON.parse(line); } catch { return []; }
+    if (entry.type === "response_item") return codexHumanBlocks(entry.payload);
     // Only a `user` record is a prompt: an `api-request-blob` record carries a whole API request,
     // whose user-role messages hold injected skill text and every earlier prompt again.
     if (entry.type !== "user" || entry.isMeta === true || entry.isSidechain === true) return [];
@@ -289,6 +290,25 @@ function humanBlocks(line: string): string[] {
         const b = block as { type?: string; text?: string; };
         if (b.type === "text" && typeof b.text === "string") out.push(humanText(b.text));
     }
+    return out;
+}
+
+/**
+ * The same, for a record of a Codex rollout file. Codex stores AGENTS.md, the environment and a
+ * hook's feedback as user messages too, and labels each block with where it came from; an older
+ * rollout has no label, so there the wrappers those blocks open with decide.
+ */
+function codexHumanBlocks(payload: unknown): string[] {
+    const p = payload as { type?: string; role?: string; content?: unknown; internal_chat_message_metadata_passthrough?: { content_item_metadata?: Array<{ provenance?: { type?: string; }; } | null>; }; } | null;
+    if (p?.type !== "message" || p.role !== "user" || !Array.isArray(p.content)) return [];
+    const labels = p.internal_chat_message_metadata_passthrough?.content_item_metadata;
+    const out: string[] = [];
+    p.content.forEach((block: { type?: string; text?: string; } | null, i) => {
+        if (block?.type !== "input_text" || typeof block.text !== "string") return;
+        const from = labels?.[i]?.provenance?.type;
+        if (from ? from !== "user" : /^\s*(?:# AGENTS\.md instructions|<[a-z_]+[\s>])/.test(block.text)) return;
+        out.push(humanText(block.text));
+    });
     return out;
 }
 

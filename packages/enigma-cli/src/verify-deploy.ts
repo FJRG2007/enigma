@@ -5,12 +5,10 @@
  * enigma, so the hook just invokes the hidden `enigma __verify-hook` command (which reads
  * the Stop payload from stdin) - no runner file to maintain.
  *
- * Claude Code only, by capability rather than preference: its `Stop` hook is the one
- * documented turn-end hook that can DENY the stop (exit 2 feeds stderr back and the turn
- * continues). Codex has no turn-end hook at all, and opencode's `session.idle` event has no
- * documented way to block a turn or return anything to the model, so wiring either would
- * only pretend to gate them. Those two are covered by `enigma verify` plus the always-on
- * memory rule instead, which is honest about being persuasion rather than enforcement.
+ * Claude Code and Codex, whose `Stop` hooks can DENY the stop and continue the turn (Codex's half
+ * lives in codex-hooks.ts). opencode's `session.idle` event has no documented way to block a turn
+ * or return anything to the model, so wiring it would only pretend to gate it: it is covered by
+ * `enigma verify` plus the always-on memory rule, which is persuasion rather than enforcement.
  *
  * Node-builtins + config/util only (no engine import), like guardrails-deploy.ts: this is
  * the deploy counterpart, cheap to load and free of cycles.
@@ -20,6 +18,7 @@ import { join } from "node:path";
 import { homedir } from "node:os";
 import type { HookWrite } from "./claude-hooks";
 import { applyClaudeHook } from "./claude-hooks";
+import { refreshCodexTurnHooks } from "./codex-hooks";
 import { readGlobalConfig, setEnigmaToggle } from "./config";
 
 /**
@@ -67,6 +66,7 @@ function claudeGlobalSettings(): string {
  * so a caller can tell the user the first time the gate is actually installed for them.
  */
 export function applyVerifyWiring(): boolean {
+    refreshCodexTurnHooks();
     const result = writeVerifyHook(claudeGlobalSettings(), isVerifyOn());
     // A refusal means the gate is NOT installed. Saying so beats the alternative, where the
     // user believes it is on and only learns otherwise by never being stopped.

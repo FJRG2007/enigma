@@ -101,7 +101,7 @@ export function applyBrowserGuardGlobal(toolName: string): boolean {
 }
 
 /** What to tell the user once Codex has the guard: it runs only after they trust it. */
-export const CODEX_TRUST_NOTICE = "Codex: enigma's browser guard is in hooks.json; Codex runs it only after you trust it once with /hooks.";
+export const CODEX_TRUST_NOTICE = "Codex: enigma's hooks (browser guard, completion checks, post-edit checks) are in hooks.json; Codex runs each one only after you trust it once with /hooks.";
 
 /** Wire the guard into one managed account's config dir. */
 export function mirrorBrowserGuardWiring(toolName: string, accountDir: string): boolean {
