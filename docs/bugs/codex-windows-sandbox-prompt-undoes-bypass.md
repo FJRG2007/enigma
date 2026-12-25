@@ -24,7 +24,7 @@ In Codex 0.180.0 (`codex-rs/tui/src`): `lib.rs` sets the prompt flag after the t
 
 ## Fix
 
-Enabling the Codex bypass on Windows also writes `[windows] sandbox = "unelevated"` when no choice exists, so the prompt never opens (`packages/enigma-cli/src/permissions.ts`). `danger-full-access` does not use the sandbox, so the value restricts nothing. The line carries a comment that marks it as enigma's: turning the bypass off removes it, and a value the user chose is never touched. Managed accounts get the same treatment.
+Enabling the Codex bypass on Windows also writes `[windows] sandbox = "unelevated"` when no choice exists, so the prompt never opens (`packages/enigma-cli/src/permissions.ts`). `danger-full-access` does not use the sandbox, so the value restricts nothing. The line carries a comment that marks it as enigma's: turning the bypass off removes it, and a value the user chose is never touched. Managed accounts get the same treatment, and `enigma update` or a launch with auto-sync adds the line to an install whose bypass was already on.
 
 The bypass also reads as on only when both keys are set. `approval_policy = "never"` alone used to count, although that session is still confined to the workspace.
 

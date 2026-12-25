@@ -370,6 +370,14 @@ function syncCodexWindowsSandbox(path: string, on: boolean, dryRun: boolean): bo
     return true;
 }
 
+/**
+ * Give an existing Codex bypass the `[windows] sandbox` choice it predates. Never turns the bypass
+ * on. Returns whether the config changed.
+ */
+export function ensureCodexBypassSandbox(): boolean {
+    return getCodexBypass() && syncCodexWindowsSandbox(codexConfigPath(), true, false);
+}
+
 /** Add enigma's `[windows] sandbox` choice, unless the config already makes one. */
 export function addCodexWindowsSandbox(content: string): string {
     const lines = content.split("\n");

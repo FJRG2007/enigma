@@ -12,7 +12,7 @@ process.env.ENIGMA_CONFIG_HOME = HOME;
 process.env.USERPROFILE = HOME;
 process.env.HOME = HOME;
 
-const { addCodexWindowsSandbox, getBypass, mirrorAccountSettings, removeCodexWindowsSandbox, setBypass } = await import("../src/permissions");
+const { addCodexWindowsSandbox, ensureCodexBypassSandbox, getBypass, mirrorAccountSettings, removeCodexWindowsSandbox, setBypass } = await import("../src/permissions");
 
 const CONFIG = join(HOME, ".codex", "config.toml");
 const parse = (text: string): Record<string, unknown> => Bun.TOML.parse(text) as Record<string, unknown>;
@@ -73,6 +73,17 @@ test("on writes full access, off restores the previous config", () => {
 test("no approvals inside a sandbox is not reported as bypass", () => {
     writeFileSync(CONFIG, "approval_policy = \"never\"\nsandbox_mode = \"workspace-write\"\n");
     expect(getBypass("codex", "global")).toBe(false);
+});
+
+test("an update repairs a bypass that is on, and never turns one on", () => {
+    writeFileSync(CONFIG, "approval_policy = \"never\"\nsandbox_mode = \"danger-full-access\"\n");
+    expect(ensureCodexBypassSandbox()).toBe(process.platform === "win32");
+    expect(parse(readFileSync(CONFIG, "utf8")).windows).toEqual(expectedWindows);
+    expect(ensureCodexBypassSandbox()).toBe(false);
+
+    writeFileSync(CONFIG, "model = \"m\"\n");
+    expect(ensureCodexBypassSandbox()).toBe(false);
+    expect(readFileSync(CONFIG, "utf8")).toBe("model = \"m\"\n");
 });
 
 test("a dry run writes nothing", () => {

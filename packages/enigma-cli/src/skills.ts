@@ -37,7 +37,7 @@ import { applySubagentWiring, mirrorSubagentWiring } from "./subagent-deploy";
 import { applyCodeGraphWiring, mirrorCodeGraphWiring } from "./codegraph-deploy";
 import { applyVerifyWiring, isVerifyOn, mirrorVerifyWiring } from "./verify-deploy";
 import { applyGuardrailsWiring, mirrorGuardrailsWiring } from "./guardrails-deploy";
-import { resolveBypassSelection, applyBypass, mirrorAccountSettings } from "./permissions";
+import { resolveBypassSelection, applyBypass, ensureCodexBypassSandbox, mirrorAccountSettings } from "./permissions";
 import { isDir, isNewer, readJson, enigmaHome, listFilesRel, computeContentSha } from "./util";
 import { applyMcpForAgent, applyMcpForAccount, repairProjectBrowserEntries } from "./mcp-deploy";
 import { existsSync, readdirSync, readFileSync, writeFileSync, cpSync, mkdirSync, rmSync } from "node:fs";
@@ -1788,6 +1788,8 @@ export function syncDeployed(agentNames?: string[]): string[] {
         // install only receives here. Silent: nothing the agent is allowed to do changes except
         // wiping a machine or force-pushing main.
         if (agent.name === "claude" && hasDeployment(agent, "global")) claudeCfg.ensureClaudeBypassGuard("global");
+        // The Codex counterpart: a bypass enabled before the sandbox choice existed gains it here.
+        if (agent.name === "codex" && hasDeployment(agent, "global")) ensureCodexBypassSandbox();
         // Same reasoning: the status bar is on by default and is settings.json WIRING, not a
         // file the copy loop above touches, so an existing deployment has to pick it up on
         // update rather than only on an explicit install. Gated on the config flag, so a bar
