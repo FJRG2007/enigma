@@ -61,11 +61,11 @@
     },
     {
       "name": "database-expert",
-      "version": "1.6.0",
+      "version": "1.6.1",
       "description": "Senior database architecture policy: engine selection (PostgreSQL by default, SQLite only for local-first/embedded stores), ORM selection (Prisma in TypeScript/JavaScript), query optimization, anti-duplication/normalization, scalability, and RGPD/GDPR encryption.",
       "provider": "FJRG2007/enigma",
       "updated": "2026-12-03T13:36:38+01:00",
-      "sha": "4a11eb6c8bf6fc5c4ebf8b2c7495b39198823dfdc7188ad66b80912c41df8da3"
+      "sha": "e6fd6e1ac2f23dc27c1ac24791a50a9a68cc8a7a1d6b18458ea12577f08f1c31"
     },
     {
       "name": "debugging-policy",
@@ -101,11 +101,11 @@
     },
     {
       "name": "frontend-policy",
-      "version": "2.0.0",
+      "version": "2.1.0",
       "description": "Frontend architecture and UI behavior - reusable components, layout and responsiveness, forms and save flows, loading states, client caching, optimistic updates, large lists, search, auth screens and AI chat interfaces. Use when building or changing any UI: a component, page, layout or navigation; a form, dialog, menu, confirmation or destructive action; client state, data fetching or caching; a list, table, log, history or dashboard; search or a command palette; sign-in, sign-up, password reset or cookie consent; a chat, assistant or agent interface; or when the UI feels slow, flickers, overflows or breaks on a phone.",
       "provider": "FJRG2007/enigma",
       "updated": "2026-12-25T17:50:49+01:00",
-      "sha": "80849bd64d9ab7fa883fb132dd3902f6aa80b7bc1bbaea53aa158fcf9f548926"
+      "sha": "7d03139555059f6dbd0305e38239ef6e98ad543e17fa9a568ed2274d73a67000"
     },
     {
       "name": "git-policy",

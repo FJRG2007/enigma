@@ -918,6 +918,24 @@ export const BUILTIN_RULES: GuardrailRule[] = [
         skill: "frontend-policy",
     },
     {
+        id: "fe-load-more-button",
+        label: "The next page loads on scroll, not on a click",
+        files: ["*.tsx", "*.jsx", "*.vue", "*.svelte", "*.astro", "*.html", "*.ts", "*.js"],
+        excludeFiles: [
+            "*.test.*", "*.spec.*", "**/tests/**", "**/__tests__/**", "**/fixtures/**", "*.stories.*", "*.min.js", "*.d.ts",
+            "**/dist/**", "**/build/**", "**/node_modules/**", "**/vendor/**",
+            "dist/**", "build/**", "node_modules/**", "vendor/**",
+        ],
+        scope: "file",
+        // fe-unbounded-remote-list accepts `fetchNextPage` as proof the list is bounded, so a
+        // "Load more" button satisfied it. This is the other half: the page has to arrive by itself.
+        stage: "diff",
+        fileCheck: "fe-load-more-button",
+        message: "This button makes the user click to get the next rows. Load the next page by itself as the end of the list comes near: `enigma add virtual-list` (@enigmax/primitives) does it by cursor with the rows windowed, or observe a sentinel after the last row with an IntersectionObserver whose root is the container that scrolls. Keep a button only as the retry after a page fails, or as a fallback beside the automatic trigger. A toggle that expands text in place carries `aria-expanded` and is not this. Mark the line `enigma:allow-load-more` when the user must be able to stop (a footer they have to reach) and say why (frontend-policy).",
+        severity: "block",
+        skill: "frontend-policy",
+    },
+    {
         id: "fe-virtual-list-hand-rolled",
         label: "Windowed lists come from the primitive",
         files: ["*.tsx", "*.jsx", "*.vue", "*.svelte", "*.astro", "*.ts", "*.js"],
@@ -2552,6 +2570,7 @@ export const FILE_CHECKS: Record<string, (content: string, file: string) => { li
     "fe-truncated-value-unreachable": (content) => truncatedValueUnreachable(content),
     "fe-unbounded-remote-list": (content) => unboundedRemoteList(content),
     "fe-picker-without-server-search": (content) => pickerWithoutServerSearch(content),
+    "fe-load-more-button": (content) => loadMoreButton(content),
     "fe-virtual-list-hand-rolled": (content) => handRolledVirtualList(content),
     "fe-page-await-no-boundary": (content, file) => pageAwaitWithoutBoundary(content, file),
     "fe-lazy-blank-fallback": (content) => lazyBlankFallback(content),
@@ -3573,6 +3592,47 @@ export function unboundedRemoteList(content: string): { line: number; detail: st
         if (markedNearby(lines, i, ALLOW_UNBOUNDED_LIST)) continue;
         out.push({ line: i + 1, detail: `'${names.join("', '")}' comes from the server and every row of it is rendered` });
         break; // One finding per file: the fix is the same for every list in it.
+    }
+    return out;
+}
+
+/** What a button that fetches the next rows is called: the words, or the translation key for them. */
+const LOAD_MORE_LABELS = [
+    /(?:^|[>"'`}])\s*(?:load|show|see|view|fetch)\s+(?:(?:\$?\{[^{}]*\}|\w+)\s+){0,2}(?:more|older|earlier)\b(?!\s+(?:about|info|information|details?|options?|filters?|settings?|actions?|context)\b)/i,
+    /(?:^|[>"'`}])\s*(?:cargar|mostrar|ver)\s+m[a\u00e1]s(?![\w\u00e1-\u00fa])(?!\s+(?:info|detalle|opcion|filtro))/i,
+    /["'`](?:[\w-]+[.:])*(?:load|show|see|view)[_-]?more["'`]/i,
+];
+/** The list already loads by itself, so a button beside it is the retry or the fallback. */
+const AUTO_PAGED = /IntersectionObserver|useInView|useIntersection|VirtualList|Virtuoso|useVirtualizer|infinite-?scroll|endReached/i;
+/** An expander over content already on the page, which loads nothing. */
+const EXPANDER = /aria-expanded|\b(?:less|fewer|menos)\b|set(?:Is)?(?:Open|Expanded)\b|toggle/i;
+const LABEL_ASSIGNED = /\.(?:textContent|innerText|innerHTML)\s*=\s*(.+)/;
+const ALLOW_LOAD_MORE = /enigma:allow-load-more/;
+
+/**
+ * A button the user has to press to get the next rows of a list.
+ *
+ * Read from the button's own label, in markup or assigned from a script. A link (`href`,
+ * `asChild`) navigates and an expander changes what is already there, so neither is matched,
+ * and a file that pages automatically keeps its button.
+ */
+export function loadMoreButton(content: string): { line: number; detail: string; }[] {
+    if (AUTO_PAGED.test(content)) return [];
+    const lines = content.split("\n");
+    const out: { line: number; detail: string; }[] = [];
+    const report = (index: number): void => {
+        if (COMMENT_LINE.test(lines[index]!) || markedNearby(lines, index, ALLOW_LOAD_MORE)) return;
+        out.push({ line: index + 1, detail: "the next rows wait behind this button" });
+    };
+    for (const el of elementsOf(content, "button|[A-Z]\\w*Button|Button")) {
+        if (/\bhref\b|\basChild\b/.test(el.attrs) || EXPANDER.test(el.attrs) || EXPANDER.test(el.children)) continue;
+        if (!LOAD_MORE_LABELS.some((label) => label.test(el.children))) continue;
+        report(el.line - 1);
+    }
+    if (EXPANDER.test(content)) return out;
+    for (let i = 0; i < lines.length; i++) {
+        const assigned = LABEL_ASSIGNED.exec(lines[i]!);
+        if (assigned && LOAD_MORE_LABELS.some((label) => label.test(assigned[1]!))) report(i);
     }
     return out;
 }

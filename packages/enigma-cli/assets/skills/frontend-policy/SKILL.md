@@ -30,7 +30,7 @@ The invariants that hold on every screen, each owned by the reference in bracket
 
 - The shell paints first and only the region waiting for data shows a skeleton shaped like its content; a cached value shows at once and refreshes behind. Never a blank view or a full-page loader. [data-loading]
 - A mutation updates the UI before the server answers and rolls back with a visible error when it fails; money and irreversible actions wait for the server. [data-loading]
-- A list that can grow is bounded: cursor pages from the server, virtualized rows, and a picker that searches on the server. [data-views]
+- A list that can grow is bounded: cursor pages from the server, virtualized rows, and a picker that searches on the server. The next page loads on scroll, never behind a "Show more" button. [data-views]
 - A log or history table ships with search, the filters its columns imply, a date range, filter state in the URL and an export. A name or id in a row opens that record. [data-views]
 - Saving, toggling or filtering to the value already there does nothing: dirty means the values differ from the loaded snapshot, not that a field was touched. [forms]
 - An empty required field is incomplete, not invalid: `*` on the label and an `aria-disabled` submit. A filled one validates as the user types. [forms]

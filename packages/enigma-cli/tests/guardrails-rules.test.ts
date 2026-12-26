@@ -1452,6 +1452,30 @@ test("fe-native-title-tooltip flags a title only where nothing in the project mo
     expect(hits(bare, `const meta = { title: "Home" };\ndocument.title = "Home";`)).toEqual([]);
 });
 
+// --- fe-load-more-button -----------------------------------------------------------
+
+matrix("fe-load-more-button", true, [
+    { name: "infinite query paged by a click", file: "src/Feed.tsx", code: `const { data, fetchNextPage } = useInfiniteQuery({ queryKey: ["posts"] });\nreturn <><List rows={data} /><button onClick={() => fetchNextPage()}>Load more</button></>;` },
+    { name: "label behind a pending state", file: "src/Feed.tsx", code: `<Button\n  disabled={busy}\n  onClick={() => next()}\n>\n  {busy ? "Loading..." : "Show more"}\n</Button>` },
+    { name: "counted label", file: "src/Feed.tsx", code: "<button onClick={next}>Show {remaining} more</button>" },
+    { name: "client-side cap raised by a click", file: "src/Feed.tsx", code: "<button onClick={() => setVisible(visible + 20)}>See more</button>" },
+    { name: "icon plus label", file: "src/Feed.tsx", code: "<Button onClick={next}><ChevronDown /> Load older messages</Button>" },
+    { name: "translation key", file: "src/Feed.vue", code: `<button @click="next">{{ $t("common.loadMore") }}</button>` },
+    { name: "Spanish label", file: "src/Feed.svelte", code: "<button on:click={next}>Cargar m\u00e1s</button>" },
+    { name: "label assigned from a script", file: "src/feed.ts", code: `const b = document.createElement("button");\nb.textContent = "Load more";\nb.onclick = next;` },
+]);
+
+matrix("fe-load-more-button", false, [
+    { name: "fallback beside an observer", file: "src/Feed.tsx", code: "const io = new IntersectionObserver(next);\nreturn <button onClick={next}>Load more</button>;" },
+    { name: "text expander", file: "src/Bio.tsx", code: `<button aria-expanded={open} onClick={flip}>{open ? "Show less" : "Show more"}</button>` },
+    { name: "text expander without aria", file: "src/Bio.tsx", code: "<button onClick={() => setExpanded(true)}>Show more</button>" },
+    { name: "a link styled as a button", file: "src/Home.tsx", code: `<Button asChild><Link href="/blog">View more</Link></Button>` },
+    { name: "opens more options, not more rows", file: "src/Form.tsx", code: "<button onClick={reveal}>Show more options</button>" },
+    { name: "retry after a failed page", file: "src/Feed.tsx", code: "<p>Could not load more.</p><button onClick={retry}>Try again</button>" },
+    { name: "marked with a reason", file: "src/Feed.tsx", code: "{/* enigma:allow-load-more - the legal footer has to stay reachable */}\n<button onClick={next}>Load more</button>" },
+    { name: "pagination", file: "src/Orders.tsx", code: "<button onClick={() => fetchNextPage()}>Next</button>" },
+]);
+
 // --- fe-picker-without-server-search -----------------------------------------------
 
 matrix("fe-picker-without-server-search", true, [
