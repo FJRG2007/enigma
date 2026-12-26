@@ -466,12 +466,10 @@ const DISCORD_PATH = "M20.317 4.3698a19.7913 19.7913 0 0 0-4.8851-1.5152.0741.07
     .vtag { font-family: var(--mono); font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; white-space: nowrap; flex: 0 0 auto; }
     .skill-f { font-family: var(--mono); font-size: 11px; color: var(--subtle); margin-top: var(--s-3); }
     /* A skill's description is its activation text, written for the model and often
-       past a thousand characters. Show the opening; the script adds the toggle only
-       to the cards where it is genuinely cut. */
-    .skill-desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
-    .skill-desc.is-open { display: block; overflow: visible; }
-    .skill-more { align-self: flex-start; margin-top: var(--s-2); padding: 0; background: none; border: 0; cursor: pointer; font: inherit; font-size: 12px; color: var(--accent); }
-    .skill-more:hover { text-decoration: underline; }
+       past a thousand characters. The card keeps its height and the rest is a scroll
+       away; the half line at the bottom edge shows that there is more. */
+    .skill-desc { max-height: calc(1.6em * 4.5); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+    .skill-desc:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
     /* Before/after comparison: a faint dot-grid backdrop fades in behind the cards. */
     #difference { position: relative; }
@@ -614,23 +612,12 @@ const DISCORD_PATH = "M20.317 4.3698a19.7913 19.7913 0 0 0-4.8851-1.5152.0741.07
                     </div>`;
                 }).join("");
 
-                // A skill's description is its ACTIVATION text - written so the model
-                // picks the right skill, not to be read end to end. Some run past a
-                // thousand characters, so the card shows the opening and expands on
-                // request, and the control only appears where the text really is cut.
+                // A description that scrolls has to be reachable from the keyboard too.
                 for (const description of Array.from(grid.querySelectorAll<HTMLElement>(".skill-desc"))) {
                     if (description.scrollHeight - description.clientHeight < 4) continue;
-                    const toggle = document.createElement("button");
-                    toggle.type = "button";
-                    toggle.className = "skill-more";
-                    toggle.textContent = "Show more";
-                    toggle.setAttribute("aria-expanded", "false");
-                    toggle.addEventListener("click", () => {
-                        const open = description.classList.toggle("is-open");
-                        toggle.textContent = open ? "Show less" : "Show more";
-                        toggle.setAttribute("aria-expanded", String(open));
-                    });
-                    description.after(toggle);
+                    description.tabIndex = 0;
+                    description.setAttribute("role", "region");
+                    description.setAttribute("aria-label", `${description.closest(".skill")?.querySelector("h3")?.textContent ?? "Skill"} description`);
                 }
             })
             .catch(() => { grid.innerHTML = '<p class="muted">Could not load the skills catalog. Try again later.</p>'; });
