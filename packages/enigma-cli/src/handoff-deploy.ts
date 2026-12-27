@@ -12,8 +12,8 @@
  *    posts it into the new session without asking for a reply.
  *
  * THE AUTOMATIC RELAY (Claude Code only, `relay-at` tokens, 0 = off): a Claude Code function-hook
- * mod (assets/mods/enigma-relay) loaded through CLAUDE_CODE_PLUGIN_DIRS. When a turn ends past the
- * threshold it asks for a handoff, and when the next turn ends with one saved it runs /clear and
+ * mod (assets/mods/enigma-relay) loaded through CLAUDE_CODE_PLUGIN_DIRS. Past the threshold,
+ * once the session has been at rest for ten minutes (nobody typing, nothing running), it asks for a handoff, and when that turn ends with one saved it runs /clear and
  * submits "continue" - the SessionStart hook above puts the page in the fresh context. Only Claude
  * Code lets a plugin run a slash command and submit a prompt; on the other hosts no hook can clear a
  * session (their docs say so), so they get delivery, and `enigma relay` for unattended work.

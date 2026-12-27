@@ -531,14 +531,14 @@ const RAW_CATEGORIES: Category[] = [
             {
                 key: "relay",
                 label: "Hand work to a fresh session",
-                hint: "a handoff saved with /handoff reaches the next session in the project (Claude Code, Codex, Kimi, OpenCode) once, and Claude Code relays a long session on its own past relay-at; enigma default: on",
+                hint: "a handoff saved with /handoff reaches the next session in the project (Claude Code, Codex, Kimi, OpenCode) once, and Claude Code relays a long session past relay-at once it has been idle for 10 minutes; enigma default: on",
                 read: () => conf.readConfig().config.relay,
                 write: (value, scope) => ({ path: setRelay(scope, value), changed: true }),
             },
             {
                 key: "relay-at",
                 label: "Relay a session at",
-                hint: "context size at which Claude Code saves a handoff, clears and continues on its own; off = only when you run /handoff; enigma default: 300k",
+                hint: "context size past which Claude Code saves a handoff, clears and continues, once the session has been idle for 10 minutes with nothing running; off = only when you run /handoff; enigma default: 300k",
                 kind: "value",
                 globalOnly: true,
                 valueHint: "tokens, 50k-1000k, or off (default 300k)",
