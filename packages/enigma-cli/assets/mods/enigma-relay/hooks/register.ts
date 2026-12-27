@@ -85,6 +85,8 @@ export const register: Register = (on) => {
 
     on("turn.complete", async ($, e, next) => {
         const result = await next(e);
+        // Rest counts from the last turn's end, however it ended.
+        if (e.agentId === undefined) disarm();
         // The main loop only: a subagent's turns and interrupted ones are not a point to relay at.
         if (e.agentId !== undefined || e.reason !== "answer" || relays >= MAX_RELAYS) return result;
 

@@ -113,6 +113,23 @@ describe("enigma relay", () => {
         expect(seen.prompts.length).toBe(1);
     });
 
+    test("an interrupted turn drops the quiet period that was already running", async ($, on) => {
+        const { seen, rest } = engine(on, { tokens: 400_000, latest: () => null });
+        await $.turn.complete(turn);
+        await tick();
+        await $.turn.complete({ ...turn, isAborted: true, reason: "aborted" as const });
+        await rest();
+        expect(seen.prompts).toEqual([]);
+    });
+
+    test("waits while a scheduled wake-up is pending", async ($, on) => {
+        const { seen, rest } = engine(on, { tokens: 400_000, latest: () => null });
+        await $.classic.Stop({ stop_hook_active: false, background_tasks: [], session_crons: [{ id: "c1", schedule: "*/5 * * * *", recurring: true, prompt: "check" }] });
+        await $.turn.complete(turn);
+        await rest();
+        expect(seen.prompts).toEqual([]);
+    });
+
     test("a prompt sent while the handoff is written keeps the context", async ($, on) => {
         let saved: string | null = null;
         const { seen, rest } = engine(on, { tokens: 400_000, latest: () => saved });
