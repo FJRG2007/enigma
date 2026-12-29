@@ -1,6 +1,6 @@
 {
   "name": "@enigmax/vega",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Vega, an optional enigma agent built on REA (Reverse Engineer Anything): the REA MCP server, its reverse-engineering skill and investigation commands, run in an isolated agent context by enigma-cli; never deployed to your normal coding agent. Not a runtime dependency.",
   "type": "module",

@@ -1,6 +1,6 @@
 {
   "generator": "enigma seal",
-  "cliVersion": "1.94.3",
+  "cliVersion": "1.94.4",
   "count": 21,
   "skills": [
     {
@@ -160,7 +160,7 @@
       "version": "1.6.0",
       "description": "Test strategy, coverage gates, deterministic tests, mocking discipline, regression-first bug fixing, and test-suite organization (layout by type/domain, mirrored paths, file naming, fixture/helper placement).",
       "provider": "FJRG2007/enigma",
-      "updated": "2026-11-27T20:16:29+01:00",
+      "updated": "2026-12-29T21:08:17+01:00",
       "sha": "4e8a0d6953536a5a4ea38b689f62e2a1ff2ee10a158722e91eeaab9605a33421"
     },
     {
