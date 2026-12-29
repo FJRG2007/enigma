@@ -25,6 +25,14 @@
  * marker also expires once the subagent's own transcript has gone IDLE_TTL_MS without a write: a
  * live subagent appends on every model turn and tool result.
  *
+ * NEITHER IS SUBAGENTSTART. Measured 2026-12-29: foreground `web-fetch` agents fired none, so their
+ * pending markers outlived them and refused every launch for PENDING_TTL_MS with nothing running. A
+ * pending marker is therefore also freed once its own call is recorded as over (see launchOver).
+ *
+ * WEB-FETCH IS NOT COUNTED. In sessions without a direct WebFetch tool that built-in agent is the only
+ * way to read a page: one small-model fetch, not a full-context worker. Counting it meant two
+ * background subagents left the session unable to open a URL.
+ *
  * A SUBAGENT NEVER LAUNCHES SUBAGENTS while a limit is set: every hook payload fired from inside a
  * subagent carries `agent_id`, and nesting is how one task became a tree of full-context workers.
  *
@@ -53,6 +61,9 @@ export const MAX_SUBAGENT_LIMIT = 20;
 /** The tools that launch a subagent, by the names Claude Code has used for it. */
 const AGENT_TOOLS = new Set(["Agent", "Task"]);
 
+/** The built-in agent that stands in for the WebFetch tool: a page read, never part of the budget. */
+const FETCH_AGENT = "web-fetch";
+
 /** What every subagent is told on start. Kept short: it is paid once per subagent. */
 export const SUBAGENT_BRIEF = [
     "enigma: you are a subagent and your whole context is re-read on every call, so spend it carefully:",
@@ -70,6 +81,8 @@ export interface SubagentPayload {
     toolName: string;
     toolUseId: string;
     agentId: string;
+    /** The agent type being launched (PreToolUse) or started/stopped (the lifecycle events). */
+    agentType?: string;
     /** The main session's transcript; subagent transcripts live beside it. Absent in older payloads. */
     transcriptPath?: string;
 }
@@ -84,6 +97,7 @@ export function parseSubagentPayload(raw: string): SubagentPayload | null {
     const sessionId = str(r.session_id);
     // The id names a directory, so anything outside a plain token is refused rather than joined.
     if (!/^[\w-]{1,128}$/.test(sessionId)) return null;
+    const input = (typeof r.tool_input === "object" && r.tool_input !== null ? r.tool_input : {}) as Record<string, unknown>;
     return {
         event: str(r.hook_event_name),
         sessionId,
@@ -91,6 +105,8 @@ export function parseSubagentPayload(raw: string): SubagentPayload | null {
         toolName: str(r.tool_name),
         toolUseId: str(r.tool_use_id).replace(/[^\w-]/g, "").slice(0, 128),
         agentId: str(r.agent_id).replace(/[^\w-]/g, "").slice(0, 128),
+        // On PreToolUse a top-level agent_type would name the caller, so only tool_input counts there.
+        agentType: r.tool_name ? str(input.subagent_type) : str(r.agent_type),
         transcriptPath: str(r.transcript_path),
     };
 }
@@ -218,6 +234,38 @@ function idle(payload: SubagentPayload, name: string, mtime: number, now: number
     return now - Math.max(mtime, written) > IDLE_TTL_MS;
 }
 
+/**
+ * Whether a pending launch is already over: the parent's transcript holds the result of its Agent
+ * call (finished in the foreground, or refused after this hook admitted it), or the subagent's meta
+ * names that call and says finished. A background launch answers `async_launched` straight away,
+ * which is a start and not an end, so that result frees nothing.
+ */
+function launchOver(payload: SubagentPayload, toolUseId: string, mtime: number): boolean {
+    const parent = payload.transcriptPath ?? "";
+    if (!toolUseId || !parent.endsWith(`${payload.sessionId}.jsonl`)) return false;
+    for (const line of tailText(parent, PARENT_TAIL_BYTES).split("\n")) {
+        if (!line.includes(toolUseId) || !line.includes("\"tool_result\"")) continue;
+        let entry: { type?: unknown; toolUseResult?: { status?: unknown; } | string | null; message?: { content?: unknown; }; };
+        try { entry = JSON.parse(line); } catch { continue; }
+        const blocks = entry.type === "user" && Array.isArray(entry.message?.content) ? entry.message.content as { type?: unknown; tool_use_id?: unknown; }[] : [];
+        if (!blocks.some((b) => b?.type === "tool_result" && b.tool_use_id === toolUseId)) continue;
+        const result = entry.toolUseResult;
+        if (typeof result !== "object" || result?.status !== "async_launched") return true;
+    }
+    const agents = join(dirname(parent), payload.sessionId, "subagents");
+    let names: string[];
+    try { names = readdirSync(agents); } catch { return false; }
+    return names.some((name) => {
+        if (!name.endsWith(".meta.json")) return false;
+        try {
+            const path = join(agents, name);
+            if (statSync(path).mtimeMs < mtime) return false;
+            const meta = JSON.parse(readFileSync(path, "utf8")) as { toolUseId?: unknown; finished?: unknown; };
+            return meta.toolUseId === toolUseId && meta.finished === true;
+        } catch { return false; }
+    });
+}
+
 /** The live markers of a session, oldest first; expired ones are deleted on the way. */
 function liveMarkers(dir: string, now: number, payload: SubagentPayload): Marker[] {
     let names: string[];
@@ -228,7 +276,8 @@ function liveMarkers(dir: string, now: number, payload: SubagentPayload): Marker
         if (!ttl) continue;
         let mtime: number;
         try { mtime = statSync(join(dir, name)).mtimeMs; } catch { continue; }
-        if (now - mtime > ttl || (ttl === RUNNING_TTL_MS && idle(payload, name, mtime, now))) { rmSync(join(dir, name), { force: true }); continue; }
+        const over = ttl === RUNNING_TTL_MS ? idle(payload, name, mtime, now) : launchOver(payload, name.slice("pend-".length), mtime);
+        if (now - mtime > ttl || over) { rmSync(join(dir, name), { force: true }); continue; }
         live.push({ name, mtime });
     }
     return live.sort((a, b) => a.mtime - b.mtime || a.name.localeCompare(b.name));
@@ -293,7 +342,7 @@ export function recordStop(payload: SubagentPayload, now = Date.now()): void {
  */
 export function runSubagentHook(phase: string, raw: string): number {
     const payload = parseSubagentPayload(raw);
-    if (!payload) return 0;
+    if (!payload || payload.agentType === FETCH_AGENT) return 0;
     let limit: number;
     try { limit = readConfigAt(payload.cwd).subagentLimit; } catch { return 0; }
     if (phase === "pre") {

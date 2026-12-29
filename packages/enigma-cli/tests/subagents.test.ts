@@ -192,6 +192,44 @@ test("without a transcript to check, a running slot keeps the long expiry", () =
     expect(admitLaunch({ ...pre(s, "t3"), transcriptPath: join(HOME, "other.jsonl") }, 1)).toContain("limit is 1");
 });
 
+test("a launch that ended without a SubagentStart frees its pending slot at once", () => {
+    const s = session();
+    const projects = join(HOME, "projects", "v");
+    const transcriptPath = join(projects, `${s}.jsonl`);
+    const agents = join(projects, s, "subagents");
+    mkdirSync(agents, { recursive: true });
+    const at = (toolUseId: string) => ({ ...pre(s, toolUseId), transcriptPath });
+    const result = (id: string, toolUseResult: unknown) => JSON.stringify({ type: "user", toolUseResult, message: { content: [{ type: "tool_result", tool_use_id: id, content: "x" }] } });
+    for (const t of ["done", "denied", "meta", "background"]) expect(admitLaunch(at(t), 4)).toBe("");
+    // A call with no result yet is still starting or running.
+    writeFileSync(transcriptPath, `${JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id: "done", name: "Agent" }] } })}\n`);
+    expect(admitLaunch(at("t5"), 4)).toContain("limit is 4");
+    writeFileSync(transcriptPath, `${result("done", { status: "completed" })}\n${result("denied", "Error: refused")}\n${result("background", { status: "async_launched" })}\n`);
+    writeFileSync(join(agents, "agent-m.meta.json"), JSON.stringify({ toolUseId: "meta", finished: true }));
+    expect(admitLaunch(at("t6"), 4)).toBe("");
+    for (const t of ["done", "denied", "meta"]) expect(existsSync(join(dir(s), `pend-${t}`))).toBe(false);
+    // A background launch was only started: it keeps its slot.
+    expect(existsSync(join(dir(s), "pend-background"))).toBe(true);
+});
+
+test("web-fetch stands in for a tool: never refused, never counted", () => {
+    writeFileSync(join(HOME, ".enigma.json"), JSON.stringify({ subagentLimit: 1 }));
+    const s = session();
+    const launch = (id: string, type: string, extra = {}): number => runSubagentHook("pre", JSON.stringify({ session_id: s, cwd: HOME, hook_event_name: "PreToolUse", tool_name: "Agent", tool_use_id: id, tool_input: { subagent_type: type }, ...extra }));
+    try {
+        for (const id of ["f1", "f2", "f3"]) expect(launch(id, "web-fetch")).toBe(0);
+        expect(runSubagentHook("start", JSON.stringify({ session_id: s, cwd: HOME, hook_event_name: "SubagentStart", agent_id: "w1", agent_type: "web-fetch" }))).toBe(0);
+        expect(existsSync(dir(s))).toBe(false);
+        expect(launch("t1", "general-purpose")).toBe(0);
+        expect(launch("t2", "general-purpose")).toBe(2);
+        // The budget being full, or being inside a subagent, does not stop a page read.
+        expect(launch("f4", "web-fetch")).toBe(0);
+        expect(launch("f5", "web-fetch", { agent_id: "a1" })).toBe(0);
+        // The caller's own type never exempts what it launches.
+        expect(launch("t3", "general-purpose", { agent_id: "a1", agent_type: "web-fetch" })).toBe(2);
+    } finally { rmSync(join(HOME, ".enigma.json"), { force: true }); }
+});
+
 test("the last stop removes the session directory", () => {
     const s = session();
     admitLaunch(pre(s, "t1"), 3);
