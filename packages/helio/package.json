@@ -1,6 +1,7 @@
 {
   "name": "@enigmax/helio",
   "version": "0.1.6",
+  "private": true,
   "description": "Helio bug-bounty harness packaged as an optional enigma agent: skills, slash commands, sub-agents, MCP servers and tooling for offensive security and bug bounty work. Installed on demand into an isolated agent context by enigma-cli; never deployed to your normal coding agent. Not a runtime dependency.",
   "type": "module",
   "files": [
@@ -26,8 +27,5 @@
     "type": "git",
     "url": "git+https://github.com/FJRG2007/enigma.git",
     "directory": "packages/helio"
-  },
-  "publishConfig": {
-    "access": "public"
   }
 }

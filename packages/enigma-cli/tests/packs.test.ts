@@ -9,7 +9,7 @@
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { test, expect, afterAll } from "bun:test";
-import { cpSync, mkdtempSync, mkdirSync, existsSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { cpSync, readdirSync, mkdtempSync, mkdirSync, existsSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 
 const HOME = mkdtempSync(join(tmpdir(), "enigma-packs-"));
 process.env.USERPROFILE = HOME;
@@ -27,6 +27,18 @@ const { readConfig, setEnigmaValue } = await import("../src/config");
 const { addAccount } = await import("../src/accounts");
 
 afterAll(() => rmSync(HOME, { recursive: true, force: true }));
+
+test("a release-only pack can never reach npm: it is private and no workflow publishes it", () => {
+    const repo = join(__dirname, "..", "..", "..");
+    const workflows = join(repo, ".github", "workflows");
+    const steps = readdirSync(workflows).map((name) => readFileSync(join(workflows, name), "utf8")).join("\n");
+    const releaseOnly = packs.PACKS.filter((pack) => pack.releaseOnly);
+    expect(releaseOnly.map((pack) => pack.id).sort()).toEqual(["helio", "vega"]);
+    for (const { id, pkg } of releaseOnly) {
+        expect(JSON.parse(readFileSync(join(repo, "packages", id, "package.json"), "utf8")).private).toBe(true);
+        expect(steps.split("\n").filter((line) => /npm-publish\.sh|npm publish/.test(line) && line.includes(pkg))).toEqual([]);
+    }
+});
 
 test("lists the Helio pack, resolved from the vendored assets", () => {
     const list = packs.listPacks();
