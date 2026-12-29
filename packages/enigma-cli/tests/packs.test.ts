@@ -3,11 +3,13 @@
  * context, plus the enable/disable and MCP-setup lifecycle. Temp HOME + ENIGMA_CONFIG_HOME
  * isolate the config/registry; ENIGMA_PACKS_DIR isolates the managed install + context; and
  * ENIGMA_HELIO_ASSETS points the resolver at the in-repo vendored assets so nothing is fetched
- * from npm. Network-free and spawn-free (the actual agent launch is never invoked).
+ * from npm. Network-free; only the npm content guard is spawned (the actual
+ * agent launch is never invoked).
  * Run under Bun: bun test tests/packs.test.ts
  */
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
 import { test, expect, afterAll } from "bun:test";
 import { cpSync, readdirSync, mkdtempSync, mkdirSync, existsSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 
@@ -39,6 +41,40 @@ test("a release-only pack can never reach npm: it is private and no workflow pub
         expect(steps.split("\n").filter((line) => /npm-publish\.sh|npm publish/.test(line) && line.includes(pkg))).toEqual([]);
     }
 });
+
+test("nothing reaches npm without the content guard, and the guard refuses what got the account suspended", () => {
+    const repo = join(__dirname, "..", "..", "..");
+    const guard = (dir: string) => spawnSync("node", [join(repo, "scripts", "npm-content-guard.mjs"), dir], { encoding: "utf8", windowsHide: true });
+    const fixture = (name: string, body: string): string => {
+        const dir = mkdtempSync(join(tmpdir(), "enigma-npm-guard-"));
+        writeFileSync(join(dir, "package.json"), JSON.stringify({ name, version: "1.0.0" }));
+        writeFileSync(join(dir, "notes.md"), body);
+        return dir;
+    };
+    const cases = [
+        { dir: fixture("@enigmax/utils", "Plain helpers.\n"), status: 0, says: "clean" },
+        { dir: fixture("@enigmax/utils", "Run sqlmap against the host.\n"), status: 1, says: "notes.md contains sqlmap" },
+        { dir: fixture("@enigmax/unlisted", "Plain helpers.\n"), status: 1, says: "not on the list" },
+        { dir: join(repo, "packages", "missing"), status: 1, says: "could not be checked" }
+    ];
+    for (const { dir, status, says } of cases) {
+        const run = guard(dir);
+        expect(`${run.stdout}${run.stderr}`).toContain(says);
+        expect(run.status).toBe(status);
+        if (dir.startsWith(tmpdir())) rmSync(dir, { recursive: true, force: true });
+    }
+    for (const id of ["helio", "vega"]) expect(guard(join(repo, "packages", id)).status).toBe(1);
+
+    // The script is the only way to npm: it runs the guard before the upload, and no workflow publishes around it.
+    const script = readFileSync(join(repo, "scripts", "npm-publish.sh"), "utf8");
+    expect(script.indexOf("npm-content-guard.mjs\" \"$dir\" || exit 1")).toBeGreaterThan(0);
+    expect(script.indexOf("npm-content-guard.mjs")).toBeLessThan(script.indexOf("if npm publish"));
+    const workflows = join(repo, ".github", "workflows");
+    for (const name of readdirSync(workflows)) {
+        const direct = readFileSync(join(workflows, name), "utf8").split("\n").filter((line) => !line.trim().startsWith("#") && /\b(npm|pnpm|yarn|bun) (stage )?publish\b/.test(line));
+        expect(direct).toEqual([]);
+    }
+}, 60_000);
 
 test("lists the Helio pack, resolved from the vendored assets", () => {
     const list = packs.listPacks();

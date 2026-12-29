@@ -27,11 +27,12 @@ A second problem made it worse: the release workflow kept retrying the Helio pub
 
 ## Fix
 
-Helio and Vega are never published to npm. Three things hold that:
+Helio and Vega are never published to npm. Four things hold that:
 
 - `"private": true` in `packages/helio/package.json` and `packages/vega/package.json`. npm itself then skips them, whoever runs the publish and from wherever. `npm pack`, which builds the release asset, still works.
 - `publish.yml` has no publish step for them, and `releaseOnly` in `packs.ts` makes an install read the GitHub release first.
 - A test in `packages/enigma-cli/tests/packs.test.ts` fails when a `releaseOnly` pack is not private or a workflow publishes it.
+- `scripts/npm-content-guard.mjs` runs inside `scripts/npm-publish.sh`, the only script that publishes, before anything is uploaded. It refuses a private package, a package outside its list, and any file npm would upload that holds offensive-security or reverse-engineering terms. An error while checking also refuses. CI runs it over every public package on each push, so the content is caught before a release.
 
 Verified with `npm publish --dry-run` on both workspaces: "Skipping workspace, marked as private".
 
@@ -46,5 +47,6 @@ Verified with `npm publish --dry-run` on both workspaces: "Skipping workspace, m
 ## What this does not cover
 
 - Helio 0.1.0 to 0.1.3 are still on npm, and 0.1.4 becomes available once npm finishes processing it. Removing them needs the account owner and cannot be undone.
+- The guard matches known terms, so content described in other words passes it. It lowers the risk and does not replace the rules above. It also cannot stop an `npm publish` run by hand on one of the public packages.
 - npm can flag any package by mistake. `enigma-cli` does not depend on npm for that reason: installs and updates work from the GitHub release alone.
 - Publishing the other packages again needs a working npm token from the account owner.

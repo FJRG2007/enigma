@@ -17,6 +17,9 @@ dir="$2"
 name="$(node -p "require('./$dir/package.json').name")"
 version="$(node -p "require('./$dir/package.json').version")"
 
+# One flagged package suspends the whole npm account, so nothing is uploaded unchecked.
+node "$(dirname "$0")/npm-content-guard.mjs" "$dir" || exit 1
+
 log="$(mktemp)"
 if npm publish --workspace "$workspace" --provenance --access public 2>&1 | tee "$log"; then
   exit 0

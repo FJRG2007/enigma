@@ -40,6 +40,11 @@ jobs:
       - name: Build
         run: npm run build
 
+      # One package flagged by npm's malware scan suspends the whole account, so content that
+      # could be flagged fails here and not at publish time.
+      - name: No package on npm holds content that could get the account suspended
+        run: node scripts/npm-content-guard.mjs
+
       # .githooks/guard.mjs is a copy of the built dist/guard.js, so it goes stale silently
       # whenever src/guard.ts changes: the hook keeps passing while running an older engine.
       - name: Committed guard hook is in sync with its source
