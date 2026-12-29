@@ -68,6 +68,17 @@ test("at session end a browser is closed unless it is a helper or a sign-in", ()
     expect(browserJail.closedAtExit(`"${CHROME}" https://mcp.notion.com/authorize?response_type=code&client_id=x`)).toBe(false);
 });
 
+test("the cursor counts as captured only when it is confined inside the hidden browser's window", () => {
+    // Measured: a 1280x720 headless=new window at 10,10 on a 7680x3240 desktop, pointer lock taken.
+    const desktop = [0, -1080, 7680, 2160] as const;
+    const hidden = [10, 10, 1290, 730] as const;
+    expect(browserJail.clipsToWindow([26, 158, 1274, 714], desktop, hidden)).toBe(true);
+    expect(browserJail.clipsToWindow(desktop, desktop, hidden)).toBe(false);
+    // A game the user is playing, full screen on one monitor or in a window of its own.
+    expect(browserJail.clipsToWindow([0, 0, 1920, 1080], desktop, hidden)).toBe(false);
+    expect(browserJail.clipsToWindow([2000, 300, 3280, 1020], desktop, hidden)).toBe(false);
+});
+
 test("macOS app bundles and plain commands resolve to the program that runs", () => {
     expect(browserJail.commandImage("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --remote-debugging-port=9222")).toBe("Google Chrome");
     expect(browserJail.commandImage("/Applications/Firefox.app/Contents/MacOS/firefox")).toBe("firefox");

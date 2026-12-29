@@ -17,6 +17,8 @@ Every entry keeps the measurement the diagnosis rests on, so a later change can 
 | [Stopped subagents keep holding their slots](subagent-slots-held-after-stop.md) | Under `subagent-limit`, a session that had stopped its subagents was refused new ones as if they still ran | Fixed |
 | [The 120k subagent window made subagents compact every few calls](subagent-compaction-storm.md) | Hundreds of subagent compactions a day on a large project; the weekly limit went in an afternoon | Fixed (default back to auto) |
 | [Gate agents were refused by a closed session proxy](gate-agents-refused-by-dead-session-proxy.md) | Every gate run failed at review with `claude exited: exit status 1:` and no reason, after about ten minutes | Fixed (a running daemon needs a restart) |
+| [A headless Chrome captures the user's real mouse](headless-chrome-captures-the-real-mouse.md) | The cursor jumped and stayed inside an invisible rectangle while an agent tested a game in a hidden browser | Fixed on Windows, in sessions started by enigma |
+| [npm suspended the publishing account over Helio](npm-account-suspended-over-helio.md) | One package flagged as malware stopped every npm publish for weeks | Helio and Vega can no longer be published to npm; the npm token is still rejected |
 
 ## Writing one of these
 

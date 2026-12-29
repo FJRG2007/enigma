@@ -157,11 +157,11 @@
     },
     {
       "name": "testing-policy",
-      "version": "1.5.0",
+      "version": "1.6.0",
       "description": "Test strategy, coverage gates, deterministic tests, mocking discipline, regression-first bug fixing, and test-suite organization (layout by type/domain, mirrored paths, file naming, fixture/helper placement).",
       "provider": "FJRG2007/enigma",
       "updated": "2026-11-27T20:16:29+01:00",
-      "sha": "45987a3fd64be3bc3e9ba1f19cf596b2ba0acef8623bb94294ebce82e67e174f"
+      "sha": "4e8a0d6953536a5a4ea38b689f62e2a1ff2ee10a158722e91eeaab9605a33421"
     },
     {
       "name": "validation-policy",

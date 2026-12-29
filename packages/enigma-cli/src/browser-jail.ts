@@ -18,6 +18,11 @@
  * has drawn a window and, measured, before a console child printed its first line. When the
  * agent exits, every browser still in the job is closed, headless ones included.
  *
+ * A headless browser can still take the user's MOUSE. Full Chrome under --headless=new keeps real,
+ * invisible windows, and a page that calls requestPointerLock (any first-person game) makes it
+ * ClipCursor the physical cursor to one of them. So while the session has a headless browser, the
+ * same 15 ms tick hands the cursor back (releaseCursor); the page keeps its lock and its test runs on.
+ *
  * Linux and macOS: the launcher polls `ps` for its own descendants, and keeps following one it
  * has seen after its parent exits (on Linux it also becomes the subreaper, so an orphaned browser
  * is re-parented to it instead of to init, and it reaps the ones it adopted). macOS `open` starts
@@ -110,6 +115,18 @@ export function commandImage(commandLine: string): string {
     return commandLine.trim().split(/\s+/)[0] ?? "";
 }
 
+/** A screen rectangle: left, top, right, bottom. */
+export type Rect = readonly [number, number, number, number];
+
+/**
+ * Whether the cursor is confined to a hidden browser window: the clip is smaller than the desktop
+ * and lies inside `window`. A clip the user's own game sets lies in that game's window instead.
+ */
+export function clipsToWindow(clip: Rect, desktop: Rect, window: Rect): boolean {
+    const inside = (a: Rect, b: Rect): boolean => a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] && a[3] <= b[3];
+    return !inside(desktop, clip) && inside(clip, window);
+}
+
 /** Whether the user still wants browsers headless; read at each decision so a toggle applies mid-session. */
 function headlessWanted(): boolean {
     try { return readConfig().config.browserHeadless; } catch { return true; }
@@ -161,6 +178,12 @@ const STARTUP_INFO_SIZE = 104;
 const STARTUP_FLAGS = 60;
 const STARTUP_STDIO = 80;
 const TH32CS_SNAPPROCESS = 0x2;
+/** GetSystemMetrics indexes of the virtual desktop: x, y, width, height. */
+const SM_VIRTUAL_SCREEN = [76, 77, 78, 79] as const;
+/** DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2: without it Windows scales the clip and the desktop differently. */
+const PER_MONITOR_AWARE_V2 = -4n;
+/** The window class of every Chromium browser window. */
+const CHROMIUM_WINDOW = "Chrome_WidgetWin_1";
 /** sizeof(PROCESSENTRY32W) on 64-bit Windows, and where its fields sit. */
 const PROCESS_ENTRY_SIZE = 568;
 const ENTRY_PID = 8;
@@ -266,6 +289,23 @@ function windowsJail(ffi: typeof import("bun:ffi"), initialRoot: number | null):
         return null;
     }
 
+    // On its own: without user32 the jail still closes browsers, it only cannot free the cursor.
+    let user: Record<string, (...args: any[]) => any> | null = null;
+    try {
+        user = dlopen("user32.dll", {
+            ClipCursor: { args: [T.ptr], returns: T.i32 },
+            GetClipCursor: { args: [T.ptr], returns: T.i32 },
+            GetCursorPos: { args: [T.ptr], returns: T.i32 },
+            SetCursorPos: { args: [T.i32, T.i32], returns: T.i32 },
+            GetSystemMetrics: { args: [T.i32], returns: T.i32 },
+            FindWindowExW: { args: [T.u64, T.u64, T.ptr, T.ptr], returns: T.u64 },
+            GetWindowRect: { args: [T.u64, T.ptr], returns: T.i32 },
+            IsWindowVisible: { args: [T.u64], returns: T.i32 },
+            GetWindowThreadProcessId: { args: [T.u64, T.ptr], returns: T.u32 },
+            SetThreadDpiAwarenessContext: { args: [T.i64], returns: T.i64 },
+        }).symbols;
+    } catch { /* Windows before 10 1703 */ }
+
     const job = k32.CreateJobObjectW(null, null);
     if (!job) return null;
     const port = k32.CreateIoCompletionPort(-1, null, 0n, 1);
@@ -309,6 +349,9 @@ function windowsJail(ffi: typeof import("bun:ffi"), initialRoot: number | null):
         if (offset < 16 || offset + length > buf.byteLength) return "";
         return new TextDecoder("utf-16le").decode(buf.subarray(offset, offset + length));
     };
+    /** The session's running headless browsers, by main process. */
+    const hidden = new Set<number>();
+    const visible = (image: string, commandLine: string): boolean => isVisibleBrowser(image, commandLine) && headlessWanted();
     /** Look at one process; terminate it when `judge` says so. */
     const inspect = (pid: number, judge: (image: string, commandLine: string) => boolean, action: string): void => {
         if (pid === process.pid || pid === root) return;
@@ -318,6 +361,7 @@ function windowsJail(ffi: typeof import("bun:ffi"), initialRoot: number | null):
             const image = imageOf(handle);
             if (!isBrowserImage(image)) return;
             const commandLine = commandLineOf(handle) || image;
+            if (hasHeadless(commandLine) && !HELPER_PROCESS.test(` ${commandLine}`)) hidden.add(pid);
             if (!judge(image, commandLine)) return;
             if (k32.TerminateProcess(handle, 1)) record(action, pid, commandLine);
         } finally {
@@ -325,7 +369,6 @@ function windowsJail(ffi: typeof import("bun:ffi"), initialRoot: number | null):
         }
     };
 
-    const visible = (image: string, commandLine: string): boolean => isVisibleBrowser(image, commandLine) && headlessWanted();
     /** Every process of the session, in the job or escaped from it: pid -> when it stops vouching for its children. */
     const members = new Map<number, number>(initialRoot === null ? [] : [[initialRoot, Infinity]]);
     const escaped = new Set<number>();
@@ -339,7 +382,10 @@ function windowsJail(ffi: typeof import("bun:ffi"), initialRoot: number | null):
         while (k32.GetQueuedCompletionStatus(port, ptr(message), ptr(key), ptr(overlapped), 0)) {
             any = true;
             const pid = Number(overlapped[0]);
-            if (message[0] === JOB_OBJECT_MSG_EXIT_PROCESS || message[0] === JOB_OBJECT_MSG_ABNORMAL_EXIT_PROCESS) members.set(pid, Date.now() + EXITED_MEMBER_GRACE_MS);
+            if (message[0] === JOB_OBJECT_MSG_EXIT_PROCESS || message[0] === JOB_OBJECT_MSG_ABNORMAL_EXIT_PROCESS) {
+                members.set(pid, Date.now() + EXITED_MEMBER_GRACE_MS);
+                hidden.delete(pid);
+            }
             if (message[0] !== JOB_OBJECT_MSG_NEW_PROCESS) continue;
             members.set(pid, Infinity);
             inspect(pid, visible, "closed-visible");
@@ -384,13 +430,51 @@ function windowsJail(ffi: typeof import("bun:ffi"), initialRoot: number | null):
             lastActivity = now;
             if (isBrowserImage(exe)) inspect(pid, visible, "closed-visible");
         }
-        for (const [pid, until] of members) if (pid !== root && (until < now || (escaped.has(pid) && !seen.has(pid)))) { members.delete(pid); escaped.delete(pid); }
+        for (const [pid, until] of members) if (pid !== root && (until < now || (escaped.has(pid) && !seen.has(pid)))) { members.delete(pid); escaped.delete(pid); hidden.delete(pid); }
+    };
+    const chromiumClass = wide(CHROMIUM_WINDOW);
+    const rect = new Int32Array(4);
+    const point = new Int32Array(2);
+    const owner = new Uint32Array(1);
+    const released = new Set<number>();
+    /** Where the cursor was the last time it moved freely. */
+    let freeAt: [number, number] | null = null;
+    /** The headless browser of this session the cursor is confined to, or 0. */
+    const cursorHolder = (clip: Rect, desktop: Rect): number => {
+        for (let window = user!.FindWindowExW!(0n, 0n, ptr(chromiumClass), null); window; window = user!.FindWindowExW!(0n, window, ptr(chromiumClass), null)) {
+            user!.GetWindowThreadProcessId!(window, ptr(owner));
+            if (!hidden.has(owner[0]!) || user!.IsWindowVisible!(window) || !user!.GetWindowRect!(window, ptr(rect))) continue;
+            if (clipsToWindow(clip, desktop, [rect[0]!, rect[1]!, rect[2]!, rect[3]!])) return owner[0]!;
+        }
+        return 0;
+    };
+    /** Hand the user's cursor back when a headless browser of this session captured it. */
+    const releaseCursor = (): void => {
+        if (!user || !hidden.size) { freeAt = null; return; }
+        const dpi = user.SetThreadDpiAwarenessContext!(PER_MONITOR_AWARE_V2);
+        try {
+            if (!user.GetClipCursor!(ptr(rect))) return;
+            const clip: Rect = [rect[0]!, rect[1]!, rect[2]!, rect[3]!];
+            const [x, y, width, height] = SM_VIRTUAL_SCREEN.map((index) => user!.GetSystemMetrics!(index) as number) as [number, number, number, number];
+            const desktop: Rect = [x, y, x + width, y + height];
+            if (clipsToWindow(clip, desktop, clip)) {
+                const pid = cursorHolder(clip, desktop);
+                if (!pid) return;
+                user.ClipCursor!(null);
+                if (freeAt) user.SetCursorPos!(freeAt[0], freeAt[1]);
+                if (!released.has(pid)) record("cursor-released", pid, `a page took pointer lock; the cursor was confined to ${clip.join(",")}`);
+                released.add(pid);
+            } else if (user.GetCursorPos!(ptr(point))) freeAt = [point[0]!, point[1]!];
+        } finally {
+            if (dpi) user.SetThreadDpiAwarenessContext!(dpi);
+        }
     };
     // Unref: the watch never keeps a process alive on its own. The job's port every 15 ms (a new
     // process is caught before it draws; a poll costs under a microsecond), the escaped ones on
     // the cadence escapeSweepDue sets.
     const timer = setInterval(() => {
         if (drain()) lastActivity = Date.now();
+        releaseCursor();
         if (escapeSweepDue(Date.now(), lastSweep, lastActivity)) sweepEscaped();
     }, 15);
     timer.unref?.();
