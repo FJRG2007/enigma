@@ -73,6 +73,12 @@ try {
     replay = await testers(["replay", "nadia-buy", "--url", url]);
     check("a fixed bug is said", replay.includes("bug fixed"));
     await testers(["compile", "--check"]);
+    const closed = createServer();
+    await new Promise((ok) => closed.listen(0, "127.0.0.1", ok));
+    const nobody = `http://127.0.0.1:${closed.address().port}/`;
+    await new Promise((ok) => closed.close(ok));
+    const dead = await Promise.all(["nadia", "tom", "ines"].map((id) => testers(["start", nobody, "--as", id], 1)));
+    check("a site that is not running is said as such in each engine", dead.every((out) => out.includes("Is the site running") && !out.includes("    at ")));
     check("the report is written", (await testers(["report"])).includes("index.html"));
 } finally {
     await testers(["stop", "--all"]);

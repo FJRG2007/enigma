@@ -324,6 +324,10 @@ async function start(words: string[], flags: Record<string, string | true>): Pro
     if (child.exitCode !== null) break;
   }
   const text = existsSync(log) ? readFileSync(log, "utf8") : "";
+  if (child.exitCode === null) child.kill(); // nothing would ever stop it: it has no state file yet
+  // The browser is fine and the site is not: most often, its server is not running
+  const unopened = /page\.goto: (.*)/.exec(text)?.[1];
+  if (unopened) die(`${url} did not open: ${unopened.split(/ at https?:/)[0]}. Is the site running at that address?`);
   // The engine itself did not start (system libraries missing, browser not downloaded): say what to do
   const launch = text.indexOf("browserType.launch:");
   if (launch >= 0) die(await cannotStartMessage(engineOf(persona), text.slice(launch)));
