@@ -150,9 +150,9 @@ interface OpenDialog {
 /** How a dialog is called in what the tester reads. */
 const DIALOG_NAMES: Record<string, string> = { alert: "an alert", confirm: "a confirmation", prompt: "a prompt", beforeunload: "a question before leaving the page" };
 
-/** Where Playwright is: ENIGMA_TESTERS_PLAYWRIGHT, the project in the current folder, or the folder `enigma testers setup` installs into. */
+/** Where Playwright is: ENIGMA_TESTERS_PLAYWRIGHT, else the folder `enigma testers setup` installs into, whose browsers it downloaded, else the project in the current folder. */
 export function findPlaywright(home: string): string {
-  const tries = [process.env.ENIGMA_TESTERS_PLAYWRIGHT, join(process.cwd(), "package.json"), join(home, "package.json")].filter(Boolean) as string[];
+  const tries = [process.env.ENIGMA_TESTERS_PLAYWRIGHT, join(home, "package.json"), join(process.cwd(), "package.json")].filter(Boolean) as string[];
   for (const from of tries) {
     try {
       if (from.endsWith("package.json")) return createRequire(from).resolve("playwright");
@@ -164,7 +164,7 @@ export function findPlaywright(home: string): string {
   throw new Error(`Playwright is not installed: run "enigma testers setup" once (installs into ${home})`);
 }
 
-/** Playwright from the project, from ENIGMA_TESTERS_PLAYWRIGHT, or from the folder `enigma testers setup` installs into. */
+/** Playwright from ENIGMA_TESTERS_PLAYWRIGHT, from the folder `enigma testers setup` installs into, or from the project. */
 export function loadPlaywright(home: string): any {
   const file = findPlaywright(home);
   return createRequire(file)(file);

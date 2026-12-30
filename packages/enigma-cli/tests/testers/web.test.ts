@@ -6,8 +6,9 @@ import { spawnSync } from "node:child_process";
 import { workflow } from "../../src/testers/ci";
 import { asTyped } from "../../src/testers/main";
 import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { findPlaywright } from "../../src/testers/web/browser";
 import { bugCheck, readResults } from "../../src/testers/web/replay";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 
 const work = mkdtempSync(join(tmpdir(), "enigma-testers-web-"));
 afterAll(() => rmSync(work, { recursive: true, force: true }));
@@ -58,4 +59,14 @@ test("a path that Git Bash rewrote is read as it was typed", () => {
     expect(asTyped("C:/Program Files/Git/cart?a=1", env)).toBe("/cart?a=1");
     expect(asTyped("C:/work/app.apk", env)).toBe("C:/work/app.apk");
     expect(asTyped("C:/Program Files/Git/cart", {})).toBe("C:/Program Files/Git/cart");
+});
+
+test("the Playwright that setup installed wins over the project's own, whose browsers may be missing", () => {
+    const home = join(work, "home");
+    mkdirSync(join(home, "node_modules", "playwright"), { recursive: true });
+    writeFileSync(join(home, "package.json"), "{}");
+    writeFileSync(join(home, "node_modules", "playwright", "index.js"), "");
+    // This repository has a Playwright of its own, and the tests run inside it.
+    expect(realpathSync(findPlaywright(home))).toBe(realpathSync(join(home, "node_modules", "playwright", "index.js")));
+    expect(findPlaywright(join(work, "none"))).not.toContain(work);
 });
