@@ -22,7 +22,7 @@ A lens token (`a11y`, `states`, `data`, `mobile`, `flow`, `design`, `perms`, `lo
 
 ## The one rule: use it, do not just read it
 
-Open the thing and drive it. Start it the way the project is meant to be started, walk the flows end to end as a user with real intent ("find the failed request from yesterday and tell my colleague about it"), and look at what is on screen. Where the environment can screenshot or drive a browser, do that and LOOK at the result; a passing build proves nothing about whether a screen is usable.
+Open the thing and drive it. Start it the way the project is meant to be started, walk the flows end to end as a user with real intent ("find the failed request from yesterday and tell my colleague about it"), and look at what is on screen. Where the environment can screenshot or drive a browser, do that and LOOK at the result; a passing build proves nothing about whether a screen is usable. With no browser tool at hand, `enigma testers start <url> --as nadia` gives one: a headless browser, a screenshot and a numbered list of the elements after each command, and `save` turns the walk into a test that replays with no model (`enigma testers --help`).
 
 If the project genuinely cannot be run here (no credentials, no device, a surface that needs hardware), say so explicitly, fall back to tracing the flow through the code, and label every finding as from a static walkthrough. Never imply you exercised something you did not.
 

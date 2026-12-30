@@ -121,6 +121,19 @@ if (process.argv[2] === "__codegraph-hook" && existsSync(codeGraphBundle)) {
  * edit. Pure Node work (git, files, one HTTPS call per changed file), so the binary is never
  * started for it. Bundle missing -> fall through and let the binary answer.
  */
+/**
+ * `enigma testers`: persona testers for websites and phone apps. Playwright launches browsers from
+ * Node and not from inside the binary, so this one is answered here for correctness, not speed.
+ *
+ * Bundle missing -> fall through and let the binary say so.
+ */
+const testersBundle = join(pkgRoot, "dist", "testers.js");
+if (process.argv[2] === "testers" && existsSync(testersBundle)) {
+    const { runTesters } = await import(pathToFileURL(testersBundle).href);
+    await runTesters(process.argv.slice(3));
+    process.exit(process.exitCode ?? 0);
+}
+
 const checksRunBundle = join(pkgRoot, "dist", "checks-run.js");
 if (process.argv[2] === "__checks-run" && existsSync(checksRunBundle)) {
     try {

@@ -100,6 +100,9 @@ enigma verify          Check that work reported as finished actually is: scans t
 enigma design <src>    Reverse-engineer a design system from a URL, a project folder or a git
                        repo into DESIGN.md and an agent skill installed for your agents
                        (--ultra: screenshots, motion and hover states via a local Chrome/Edge)
+enigma testers <cmd>   Personas that use a website or a phone app like real people (start with
+                       /testers in your agent). Their paths replay with no model: setup, replay,
+                       app replay, app map, report, ci
 enigma mcp             Run the context-compression MCP server over stdio
 enigma dashboard|dash  Open the local dashboard (manage enigma; see savings) in your browser (http://enigma,
                        or http://localhost:24282 if :80/hosts is unavailable)

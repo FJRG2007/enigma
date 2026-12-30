@@ -1,0 +1,91 @@
+name: Testers
+
+# `enigma testers` against the real things no other job has: three browser engines, an Android
+# emulator and an iOS simulator. No model and no secret; runs only when the testers change.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["packages/enigma-cli/src/testers/**", "packages/enigma-cli/tests/testers/**", ".github/workflows/testers.yml"]
+  pull_request:
+    paths: ["packages/enigma-cli/src/testers/**", "packages/enigma-cli/tests/testers/**", ".github/workflows/testers.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm run build --workspace enigma-cli
+      - name: Install the browsers
+        run: node packages/enigma-cli/bin/enigma.mjs testers setup --with-deps
+      - name: A scripted persona on the fixture site
+        run: node packages/enigma-cli/tests/testers/web-check.mjs
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm run build --workspace enigma-cli
+      - name: Build the fixture app
+        run: bash packages/enigma-cli/tests/testers/fixture-app/android/build.sh "$PWD/tasks.apk"
+      - name: Let the emulator use the processor
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: A scripted persona on the emulator
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: node packages/enigma-cli/tests/testers/device-check.mjs android tasks.apk
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with: { name: testers-android, path: enigma-testers/, retention-days: 7 }
+
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm run build --workspace enigma-cli
+      - name: Build the fixture app
+        run: bash packages/enigma-cli/tests/testers/fixture-app/ios/build.sh "$PWD/TesterTasks.app"
+      - name: Install AXe 2.2.0
+        run: |
+          brew tap cameroncooke/axe
+          git -C "$(brew --repository cameroncooke/axe)" checkout -q 3369ab3 -- Formula/axe.rb
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install -q cameroncooke/axe/axe
+      - name: A scripted persona on the simulator
+        run: |
+          id=$(xcrun simctl list -j devices available | jq -r '[.devices | to_entries[] | select(.key | contains("iOS-18")) | .value[] | select(.name | startswith("iPhone"))][0].udid')
+          node packages/enigma-cli/bin/enigma.mjs testers app boot "$id"
+          node packages/enigma-cli/tests/testers/device-check.mjs ios TesterTasks.app
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with: { name: testers-ios, path: enigma-testers/, retention-days: 7 }

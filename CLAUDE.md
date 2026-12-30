@@ -55,6 +55,7 @@ Subsystems (read the one you are touching):
 - `primitives.md` - the headless component registry (`@enigmax/primitives`, `@enigmax/utils`) and `enigma add`: core+adapter architecture, theming by data attribute, the marquee's twelve measured rules. Read before adding a primitive or a utility.
 - `autoskills.md` - stack detection and community stack-skill installation.
 - `design.md` - `enigma design`: design-system extraction from a URL/project/repo into DESIGN.md + an agent skill; the native CDP browser driver, the never-execute config reader, and the role rules. Read before touching `src/design/`.
+- `testers.md` - `enigma testers` and `/testers`: persona testers for sites and apps whose paths replay with no model; why it runs under Node, secrets, device checks. Read before touching `src/testers/`.
 - `checks.md` - `enigma checks`: judgment conventions as markdown checks judged in the background by a small model, cached by diff, read at turn end (fail-open), learned from corrections into an approval queue; the speed design and the research behind it.
 - `guardrails.md` - the convention rule engine, its rules and the three-tier routing doctrine. Read before adding a rule.
 - `hook-latency.md` - `enigma doctor hooks`: what actually contributes a hook to an event, why the timeout message names the event and never the hook, and the measured cost of the ones on this machine. Read when a turn feels slow or a hook times out.

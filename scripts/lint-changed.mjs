@@ -36,9 +36,10 @@ function parseArgs(argv) {
  * tsup output, and the dashboard's lib/ holds Chart.js plus the vendored primitives core -
  * minified builds, not hand-authored source), and code vendored from elsewhere that is kept
  * verbatim on purpose (the toast component, which carries its own NOTICE): restyling it here
- * would be a diff to re-apply on every refresh from upstream.
+ * would be a diff to re-apply on every refresh from upstream (the web testers likewise, with their
+ * notice in assets/testers/NOTICE.md).
  */
-const IGNORE_PREFIXES = ["assets/skills-registry/", "packages/helio/assets/", ".githooks/", "packages/dashboard/assets/lib/", "packages/primitives/src/react/toast/"];
+const IGNORE_PREFIXES = ["assets/skills-registry/", "packages/helio/assets/", ".githooks/", "packages/dashboard/assets/lib/", "packages/primitives/src/react/toast/", "packages/enigma-cli/src/testers/web/"];
 
 /** The changed source files (added/copied/modified) for the selected diff. */
 function changedFiles({ staged, range }) {

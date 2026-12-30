@@ -1,4 +1,5 @@
 import { defineConfig } from "tsup";
+import { copyFileSync } from "node:fs";
 
 // The CLI app itself is shipped as a Bun-compiled binary (see scripts/
 // build-binaries.ts), not as a Node bundle. tsup builds the parts that have to run
@@ -45,6 +46,8 @@ export default defineConfig({
         leftovers: "src/leftovers.ts",
         // The browser guard, answered by the launcher: Kimi, Codex and OpenCode run it before every shell command.
         "browser-guard": "src/browser-guard.ts",
+        // `enigma testers`, answered by the launcher: Playwright needs Node, not the binary's Bun.
+        testers: "src/testers/main.ts",
     },
     format: ["esm"],
     target: "node18",
@@ -55,5 +58,7 @@ export default defineConfig({
     dts: false,
     sourcemap: false,
     shims: false,
+    // The compiled web tests carry the accessibility measures as source text, types included.
+    onSuccess: async () => { copyFileSync("src/testers/web/a11y.ts", "dist/testers-a11y.ts"); },
     banner: { js: "#!/usr/bin/env node" },
 });

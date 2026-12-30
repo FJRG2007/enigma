@@ -19,7 +19,7 @@ export interface InstallPart {
 export const INSTALL_PARTS: readonly InstallPart[] = [
     { name: "skills", description: "policy skills deployed into each agent" },
     { name: "memory", description: "the always-on memory file (CLAUDE.md / AGENTS.md)" },
-    { name: "commands", description: "slash commands (/gate, /handoff, /improve, /qa)" },
+    { name: "commands", description: "slash commands (/gate, /handoff, /improve, /qa, /testers)" },
     { name: "gate", description: "the /gate slash command" },
     { name: "output-style", description: "the output-style choice made at install" },
     { name: "minimal-code", description: "the minimal-code choice made at install" },

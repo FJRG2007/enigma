@@ -1,0 +1,60 @@
+---
+title: /testers
+description: The /testers slash command - personas use your website or phone app like real people, report what goes wrong with screenshots, and leave tests that replay with no model.
+group: Slash commands
+order: 40
+---
+import Cmd from "../../../components/Cmd.astro";
+
+`/testers` sends personas through your product: an accountant on a laptop, a plumber on an old iPhone, someone who reads at the largest text size. Each one is played by an agent in its own browser or phone. You get one report with the problems and their screenshots, and every path they took is saved as a test that runs again with no model and no key.
+
+Run it inside your agent. Where [`/qa`](/enigma/docs/slash-commands/qa/) walks the product once and fixes it, `/testers` leaves tests behind.
+
+| Invocation | What it does |
+|---|---|
+| `/testers http://localhost:3000` | Three personas on a website. Name some to choose them. |
+| `/testers app-debug.apk` | The same on an Android phone or emulator. Also `My.app` on an iOS simulator, or an installed app's id. |
+| `/testers replay` | Replays the saved paths. |
+| `/testers map <app>` | A robot opens every control once and says which screens are new, changed or crashing. |
+| `/testers reproduce <bug>` | Follows a bug report and answers yes, no or unclear, with a regression test when it shows. |
+| `/testers improve <target>` | What would make the product better for a new user. |
+
+## Setting up
+
+<Cmd name="enigma testers setup [--axe]" ex={["enigma testers setup", "enigma testers setup --check"]}>
+Downloads Playwright and its three browsers into `~/.enigma/testers`, never into your project. `--axe` adds axe-core. Needs Node 20 or later.
+</Cmd>
+
+For Android, `adb` on the PATH and an emulator or a phone. For iOS, a Mac with Xcode and [AXe](https://github.com/cameroncooke/AXe). `enigma testers app devices` lists what is ready.
+
+A fresh start deletes the app's data. On a person's own phone that is refused unless you pass `--force`.
+
+## Signing in
+
+Test accounts live in `enigma-testers/accounts.json`, which names environment variables and never holds a value:
+
+```json
+{ "shopper": { "email": { "env": "SHOP_EMAIL" }, "password": { "env": "SHOP_PASSWORD" } } }
+```
+
+A tester types one with `--account shopper.password`. The value is hidden from the agent, the logs, the screenshots and the saved tests.
+
+## Replaying
+
+<Cmd name="enigma testers replay [path]" ex={["enigma testers replay --url http://localhost:3000", "enigma testers replay --browsers chromium,webkit,firefox --times 5", "enigma testers app replay --app app-debug.apk"]}>
+Runs every saved path. A bug the testers recorded is reported as `known bug` and does not fail the run; when it is gone, `bug fixed` says so.
+</Cmd>
+
+<Cmd name="enigma testers ci" ex={["enigma testers ci --url http://localhost:3000 --start \"npm start\"", "enigma testers ci --apk app/build/outputs/apk/debug/app-debug.apk --build \"./gradlew assembleDebug\""]}>
+Writes a GitHub Actions workflow that replays the paths on each pull request, in browsers, on an Android emulator or on an iOS simulator.
+</Cmd>
+
+Commit `enigma-testers/`. Its own `.gitignore` keeps screenshots, logs and saved sign-ins out.
+
+## Your own personas
+
+Add them to `enigma-testers/personas.json`. `enigma testers personas` and `enigma testers app personas` list the built-in ones.
+
+## Credits
+
+Based on [web-agent-testers](https://github.com/pierridotite/web-agent-testers) and [mobile-agent-testers](https://github.com/pierridotite/mobile-agent-testers) by Pierre Raffalli, under the MIT license.

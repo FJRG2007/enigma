@@ -92,6 +92,14 @@ Run a long task as a chain of fresh headless sessions that hand off to each othe
 Writes `<name>-design/` with `DESIGN.md`, `SKILL.md`, references, tokens and fonts, packs it as a `.skill` archive and installs the skill into each detected agent (`-l` for this project, `--no-install` to skip). `--ultra` adds screenshots, motion, layout and hover states through a local Chrome, Edge, Chromium or Brave.
 </Cmd>
 
+## testers
+
+Personas that use a website or a phone app like real people, and leave tests that replay with no model. Start with `/testers` in your agent. See <a href={docHref("slash-commands/testers")}>/testers</a> for detail.
+
+<Cmd name="enigma testers <setup|replay|report|ci|app ...>" ex={["enigma testers setup", "enigma testers replay --url http://localhost:3000", "enigma testers app map app-debug.apk"]}>
+`setup` downloads the browsers outside your project; `replay` and `app replay` run the saved paths; `app map` opens every control of an app once; `ci` writes a GitHub Actions workflow. `enigma testers --help` lists the commands a tester acts with.
+</Cmd>
+
 ## recall
 
 Local, searchable memory of your coding sessions, built from your own transcripts and exposed to agents over MCP. Off by default. See <a href={docHref("concepts/recall")}>Recall</a> for detail.

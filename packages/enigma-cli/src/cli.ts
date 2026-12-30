@@ -22,6 +22,7 @@ import { runConfigCli } from "./settings";
 import { CHECKS_HELP } from "./checks-cli";
 import { pinnedRef } from "./skills-remote";
 import { DESIGN_HELP } from "./design/help";
+import { TESTERS_HELP } from "./testers/help";
 import { collectReporter } from "./reporter";
 import { hostname, userInfo } from "node:os";
 import { HANDOFF_HELP } from "./handoff-cli";
@@ -215,7 +216,7 @@ function parseArgs(argv: string[]): CliOptions {
         }
         // `design` owns its whole flag set (--url, --out, --format, ...), so it parses its own
         // argv; only the shared help flags stay here.
-        if ((opts.command === "design" || opts.command === "handoff" || opts.command === "relay" || opts.command === "checks") && a !== "-h" && a !== "--help") {
+        if ((opts.command === "design" || opts.command === "handoff" || opts.command === "relay" || opts.command === "checks" || opts.command === "testers") && a !== "-h" && a !== "--help") {
             opts.positionals.push(a);
             continue;
         }
@@ -489,6 +490,8 @@ Commands:
                        (opt-in; structural code intelligence over MCP, no external tool)
   autoskills [path]    Detect the project's tech stack and install matching agent skills
                        (separate from the policy skills; --dry-run to preview)
+  testers <command>    Personas that use a website or a phone app like real people and
+                       leave tests that replay with no model (/testers in your agent)
   design <source>      Reverse-engineer a design system from a URL, a project or a git
                        repo into DESIGN.md and an agent skill (--ultra adds screenshots,
                        motion and hover states through a local Chrome/Edge)
@@ -882,6 +885,7 @@ Retrieval (refreshes the graph first, so answers include uncommitted edits):
 Shared flags: --in <path>  --limit N  --project <name>  --json  --no-refresh`,
 
     design: DESIGN_HELP,
+    testers: TESTERS_HELP,
     handoff: HANDOFF_HELP,
     checks: CHECKS_HELP,
     relay: RELAY_HELP,
@@ -3557,6 +3561,11 @@ export async function run(argv: string[]): Promise<void> {
     if (opts.command === "recall") { process.exit(await runRecallCli(opts.positionals)); }
     if (opts.command === "codegraph") { process.exit(await runCodeGraphCli(opts.positionals)); }
     if (opts.command === "autoskills") { process.exit(await runAutoskillsCli(opts, interactive)); }
+    if (opts.command === "testers") {
+        const { launchTesters } = await import("./testers/launch");
+        process.exit(launchTesters(process.argv.slice(3)));
+    }
+
     if (opts.command === "design") {
         const { runDesignCli } = await import("./design/cli");
         process.exit(await runDesignCli(opts.positionals));
