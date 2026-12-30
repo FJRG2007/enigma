@@ -506,7 +506,7 @@ export async function runApp(argv: string[]): Promise<void> {
             case "map": return map(words, flags);
             case "report": return void console.log(shown(writeAppReport(store.out)));
             default:
-                console.error(`Unknown command: app ${cmd ?? ""}\n\n${TESTERS_HELP}`);
+                console.error(cmd ? `Unknown command: app ${cmd} ("enigma testers --help" lists them)` : TESTERS_HELP);
                 process.exit(2);
         }
     } catch (e) { die(`failed: ${(e as Error).message}`); }

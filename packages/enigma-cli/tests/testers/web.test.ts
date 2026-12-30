@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { workflow } from "../../src/testers/ci";
+import { asTyped } from "../../src/testers/main";
 import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { bugCheck, readResults } from "../../src/testers/web/replay";
@@ -51,3 +52,10 @@ test("a brief fills in the persona, the target and the mode", () => {
     expect(out.replace("the {{ID}} cart", "")).not.toContain("{{");
     expect(testers("brief", "nobody", "--app", "com.a.b").code).not.toBe(0);
 }, 60_000);
+
+test("a path that Git Bash rewrote is read as it was typed", () => {
+    const env = { MSYSTEM: "MINGW64", EXEPATH: "C:\\Program Files\\Git\\bin" };
+    expect(asTyped("C:/Program Files/Git/cart?a=1", env)).toBe("/cart?a=1");
+    expect(asTyped("C:/work/app.apk", env)).toBe("C:/work/app.apk");
+    expect(asTyped("C:/Program Files/Git/cart", {})).toBe("C:/Program Files/Git/cart");
+});

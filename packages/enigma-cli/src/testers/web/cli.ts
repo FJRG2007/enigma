@@ -10,7 +10,6 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { enigmaHome } from "../../util"; // enigma: runs under plain tsx from any folder, where the alias does not resolve
-import { TESTERS_HELP } from "../help";
 import { ensureOut } from "../out";
 import { selfCommand } from "../self";
 import BUILT_IN_PERSONAS from "./personas.json";
@@ -253,7 +252,7 @@ function show(state: Record<string, any>): void {
   const untitled = frames.filter((f) => !f.title).length;
   if (untitled) lines.push(`accessibility: ${untitled} iframe(s) with no title`);
   // The screen list only flags: the checks measure, ring the element on a screenshot, and go in the test
-  if (found.length) lines.push('accessibility: to record one, "enigma testers bug name N" or "enigma testers bug size N"; contrast N, zoom and motion are measured too');
+  if (found.length) lines.push('accessibility: to record one, "enigma testers bug name N" or "enigma testers bug size N"; "bug contrast N", "bug zoom" and "bug motion" measure too');
   if (state.focus) lines.push(`focus: ${state.focus.text}`);
   if (state.events?.length) lines.push("SINCE THE LAST SCREEN:", ...state.events.map((e: string) => `  ${e}`));
   console.log(lines.join("\n"));
@@ -694,7 +693,7 @@ export async function runWeb(argv: string[]): Promise<void> {
     case "save-signin":
       return page(cmd, words, flags);
     default:
-      console.error(`Unknown command: ${cmd}\n\n${TESTERS_HELP}`);
+      console.error(["size", "name", "contrast", "zoom", "motion", "visible", "hidden"].includes(cmd) ? `"${cmd}" is a check: use "enigma testers expect ${argv.join(" ")}", or "bug" when it fails` : `Unknown command: ${cmd} ("enigma testers --help" lists them)`);
       process.exit(2);
   }
 }

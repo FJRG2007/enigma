@@ -39,8 +39,8 @@ Right after the step that matters, record two or three checks per path. They are
 
 - `expect visible "exact text"`, `expect hidden "text"`, `expect url /path`, `expect title "text"`, `expect dialog "message"`, `expect focused N`
 - When something that should be true is not, record it as a bug: `bug visible "Cart (1)"`. A bug is written as what should be true.
-- Accessibility, measured on the page: `size N` (24 x 24 px), `name N`, `contrast N`, `zoom` (200%), `motion`. The list flags hints; put one in the test with `bug size N` and read the ringed screenshot before you report it.
-- `axe` lists the axe-core rules the page breaks, when it is installed.
+- Accessibility is measured the same way, with `expect` or `bug` in front: `expect size N` (24 x 24 px), `expect name N`, `expect contrast N`, `expect zoom` (200%), `expect motion`. One that is refused fails: read the ringed screenshot, then record it with `bug`.
+- `axe` lists the axe-core rules the page breaks. Skip it when it says that it is not installed.
 
 `expect` is refused when the check is false now, and `bug` when it is true now. Never bend a check to make it pass.
 
