@@ -62,28 +62,9 @@ test("session start orients the agent and names the tools", () => {
     expect(out).toContain("areas (files that depend on each other");
 });
 
-test("the prompt hook injects locators, and never the source", () => {
-    const out = context(hook("prompt", { session_id: "a", prompt: "where is the session token refreshed" }));
-    expect(out).toContain("refreshSessionToken");
-    expect(out).toContain("src/tokens.ts:1");
-    // Locators only: per-prompt tokens are full price on every turn, so the body must not be there.
-    expect(out).not.toContain("return t;");
-});
-
-test("the prompt hook stays silent on a prompt too short to retrieve on", () => {
-    expect(hook("prompt", { session_id: "b", prompt: "ok" })).toBe("");
-});
-
-test("the prompt hook stays silent on conversational chatter", () => {
-    expect(hook("prompt", { session_id: "c", prompt: "thanks that looks good to me now please continue" })).toBe("");
-});
-
-test("a pointer already injected this session is not injected again", () => {
-    const first = context(hook("prompt", { session_id: "d", prompt: "where is the session token refreshed" }));
-    expect(first).toContain("src/tokens.ts:1");
-    // Only two symbols exist, so the second ask has nothing new left to point at.
-    const second = hook("prompt", { session_id: "d", prompt: "where is the session token refreshed" });
-    expect(context(second)).not.toContain("src/tokens.ts:1");
+test("a prompt sent by an older wiring returns at once, with nothing", () => {
+    // Settings files and open sessions outlive an update, so the event still arrives.
+    expect(hook("prompt", { session_id: "a", prompt: "where is the session token refreshed" })).toBe("");
 });
 
 test("editing a file reports what depends on it", () => {
@@ -125,24 +106,25 @@ test("an unindexed tree is handed to one background index, and a managed checkou
     const cold = mkdtempSync(join(tmpdir(), "enigma-cg-hooks-cold-"));
     mkdirSync(join(cold, ".git"), { recursive: true });
     writeFileSync(join(cold, "a.ts"), "export function coldStart() { return 1; }\n");
-    expect(hook("prompt", { cwd: cold, session_id: "g", prompt: "where does the cold start happen" })).toBe("");
+    const edit = (cwd: string): string => hook("post-edit", { cwd, session_id: "g", tool_input: { file_path: join(cwd, "a.ts") } });
+    expect(edit(cold)).toBe("");
     expect(markers().length).toBe(before + 1);
 
-    // Once handed over, not again on the next prompt: nothing covers the tree until that index
-    // lands, so every prompt and every edit used to start another full scan of the same tree - each
+    // Once handed over, not again on the next edit: nothing covers the tree until that index
+    // lands, so every edit used to start another full scan of the same tree - each
     // ending in a read-modify-write of projects.json that can drop what the others wrote.
     const claimed = markers().map((f) => statSync(join(STORE, "sessions", f)).mtimeMs);
-    hook("prompt", { cwd: cold, session_id: "g", prompt: "where does the cold start happen" });
-    // The claim, not the silence: whether the detached index has landed by the second prompt is a
+    edit(cold);
+    // The claim, not the silence: whether the detached index has landed by the second edit is a
     // race (it had on Linux, had not on Windows), and the answer arriving is the feature working.
     expect(markers().map((f) => statSync(join(STORE, "sessions", f)).mtimeMs)).toEqual(claimed);
 
     // A gate worktree is inside enigma's own managed directory, where indexing refuses by design -
-    // so spawning there is a process guaranteed to fail, once per prompt for the whole session.
+    // so spawning there is a process guaranteed to fail, once per edit for the whole session.
     const managed = join(HOME, ".enigma", "gate", "worktrees", "abc123", "01M04CKE0P0GTY1T5WM6BFGJ8D");
     mkdirSync(join(managed, ".git"), { recursive: true });
     writeFileSync(join(managed, "a.ts"), "export function coldStart() { return 1; }\n");
-    expect(hook("prompt", { cwd: managed, session_id: "h", prompt: "where does the cold start happen" })).toBe("");
+    expect(edit(managed)).toBe("");
     expect(markers().length).toBe(before + 1);
 
     rmSync(cold, { recursive: true, force: true });
@@ -152,8 +134,8 @@ test("the wiring installs its own events and hands the post-edit one to the merg
     const settings = join(HOME, "claude-settings.json");
     expect(deploy.applyClaudeCodeGraphHooks(settings, true)).toBe(true);
     const on = JSON.parse(readFileSync(settings, "utf8")) as { hooks: Record<string, unknown[]>; };
-    // The three events nothing else fires on keep their own entries; there is nothing to merge with.
-    for (const event of ["SessionStart", "UserPromptSubmit", "Stop"]) {
+    // The events nothing else fires on keep their own entries; there is nothing to merge with.
+    for (const event of ["SessionStart", "Stop"]) {
         expect(JSON.stringify(on.hooks[event])).toContain("__codegraph-hook");
     }
     // The blast radius rides inside the shared post-edit process instead of starting its own, which
@@ -164,10 +146,20 @@ test("the wiring installs its own events and hands the post-edit one to the merg
 
     expect(deploy.applyClaudeCodeGraphHooks(settings, false)).toBe(true);
     const off = JSON.parse(readFileSync(settings, "utf8")).hooks as Record<string, unknown[]>;
-    for (const event of ["SessionStart", "UserPromptSubmit", "Stop"]) expect(off[event]).toBeUndefined();
+    for (const event of ["SessionStart", "Stop"]) expect(off[event]).toBeUndefined();
     // Turning the graph off must NOT delete the entry the trimmer and guardrails still use. Three
     // independent writers could not honour that, which is why one module owns the entry now.
     expect(JSON.stringify(off.PostToolUse)).toContain("__post-edit-hook");
+});
+
+test("re-asserting the wiring drops the old per-prompt entry and keeps the user's own", () => {
+    const settings = join(HOME, "claude-legacy.json");
+    const theirs = { hooks: [{ type: "command", command: "their-prompt-tool" }] };
+    const legacy = { hooks: [{ type: "command", command: "enigma __codegraph-hook prompt", timeout: 25 }] };
+    writeFileSync(settings, JSON.stringify({ hooks: { UserPromptSubmit: [theirs, legacy] } }));
+    expect(deploy.applyClaudeCodeGraphHooks(settings, true)).toBe(true);
+    expect(JSON.parse(readFileSync(settings, "utf8")).hooks.UserPromptSubmit).toEqual([theirs]);
+    expect(deploy.applyClaudeCodeGraphHooks(settings, true)).toBe(false);
 });
 
 test("the wiring leaves another tool's hooks untouched", () => {

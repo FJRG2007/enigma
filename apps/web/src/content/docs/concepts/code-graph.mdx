@@ -40,20 +40,17 @@ In a git repository the graph covers what git covers: tracked files plus untrack
 
 ## It rides along in the session
 
-The tools above are the *pull* half: the agent calls them when it decides to. In Claude Code the graph is also *pushed*, through four hooks, so it arrives without being asked:
+The tools above are the *pull* half: the agent calls them when it decides to. In Claude Code the graph is also *pushed*, through three hooks, so it arrives without being asked:
 
 | When | What arrives |
 | --- | --- |
 | Session start | The repo report, once, plus a short note naming the tools: the codebase's functional areas (files grouped by how they depend on each other, not by folder), each with its key symbols and its docs, and the project's own notes. About 1k tokens, cached, so it is paid once per session - and it replaces the first calls a fresh session (or one after `/clear`) would spend exploring. |
-| Every prompt | Up to three locators for the nodes that task touches - `path:line` only, never inlined code. |
 | After an edit | What depends on the file just written, while you can still widen the change. |
 | End of a turn that changed code | A background re-index, so the next answer is current. |
 
-The per-prompt hook is deliberately quiet: a prompt too short to retrieve on, a match too weak to trust, or a pointer already given this session all produce nothing. A hook that fires on every prompt has to earn each interruption, or the agent learns to ignore the channel.
+Nothing runs when you send a message: Claude Code holds the message until such a hook finishes, and on a large repository that was a wait on every one.
 
-Locators rather than code, on purpose. The session-start block is written once and rides the prompt cache; a per-prompt block is fresh input on *every* turn, so inlining source there would spend thousands of tokens a turn to save a read that may never happen. The agent pulls the span itself when a pointer looks right.
-
-Claude Code only. The other agents have no equivalent per-prompt event, so wiring them would spend a process per turn to produce nothing - they still get the MCP tools, which work everywhere.
+Claude Code only. The other agents have no events that reach the model the same way, so they still get the MCP tools, which work everywhere.
 
 ## Turn it off
 

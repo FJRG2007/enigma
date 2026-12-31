@@ -16,7 +16,7 @@ thing that wants to run after an edit, or before changing what any of the four d
 - THE ARITHMETIC IS THE ARGUMENT. A turn with five edits paid 20 process starts on
   PostToolUse alone; it now pays 5. Nothing about the work changed - only how many times the
   runtime is paid for.
-- The other three code-graph events (`SessionStart`, `UserPromptSubmit`, `Stop`) keep their
+- The other two code-graph events (`SessionStart`, `Stop`) keep their
   own entries. Nothing else fires on them, so there is nothing to merge with; the win here
   was never "fewer hooks", it was "fewer processes for the same hook event".
 
@@ -125,8 +125,8 @@ config value instead of relying on its entry being absent. Two consequences wort
   itself with no upgrade step to remember. A leftover legacy entry is the regression to watch
   for: it keeps paying the process start this exists to stop, and it is invisible.
 - The code graph's marker carries its event argument (`__codegraph-hook post-edit`) because
-  all four of its entries share a command name; matching the bare name would delete its
-  `SessionStart`, `UserPromptSubmit` and `Stop` entries too. Auto-lint's is matched by its
+  its entries share a command name; matching the bare name would delete its
+  `SessionStart` and `Stop` entries too. Auto-lint's is matched by its
   RUNNER PATH, because its command names a script rather than an enigma subcommand.
 - `applyPostEditWiring()` is called from `syncDeployed()` (skills.ts), next to the verify
   re-assert, and **that call is the migration's only carrier for an existing install**. This
@@ -151,7 +151,6 @@ config value instead of relying on its entry being absent. Two consequences wort
 Measured on the same machine, so the next person does not have to re-measure to know where
 the remaining time goes:
 
-- `__codegraph-hook prompt` (UserPromptSubmit): 0.3-1.7 s, once per user message.
 - `__verify-hook` (Stop): 1.4-3.0 s when the message claims nothing, 4.6-13.5 s when it claims
   the work is done - the claim path reads git and the gate ledger. That is the largest single
   hook cost left in a turn.

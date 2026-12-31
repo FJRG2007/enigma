@@ -72,15 +72,12 @@ if (process.argv[2] === "__post-edit-hook" && existsSync(postEditBundle)) {
 }
 
 /**
- * Fast path: the code graph's session hooks, for the same reason as the one above and with more
- * at stake.
+ * Fast path: the code graph's session hooks, for the same reason as the one above.
  *
- * `UserPromptSubmit` runs BEFORE the message reaches the model and blocks it, so whatever this
- * costs is time the user spends staring at their own prompt - on every single turn, whether the
- * hook finds anything to say or not. Spawning the binary for it measured ~21 s here (Windows 11,
- * Defender real-time on, a ~96 MB unsigned executable rescanned on each launch) against a 25 s
- * host budget, so it alternated between a twenty-second stall and a timeout whose output was
- * discarded - the worst of both. The hook's own work is milliseconds.
+ * Settings written by an older version still fire this on `UserPromptSubmit`, which holds the
+ * user's message until it returns. That event has nothing to answer now, and starting the binary
+ * to say so measured ~21 s here (Windows 11, Defender real-time on, a ~96 MB unsigned executable
+ * rescanned on each launch).
  *
  * Every path in it is already Node-compatible: `dist/post-edit.js` has been calling
  * `runCodeGraphHook` under Node since the post-edit hook was merged into one process. So it is

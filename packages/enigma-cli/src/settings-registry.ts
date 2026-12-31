@@ -653,7 +653,7 @@ const RAW_CATEGORIES: Category[] = [
                 // keeps exploring by hand. Turning this on renders the "look it up in the graph"
                 // block into core-engineering-policy, which loads on every engineering task.
                 affectsSkills: true,
-                hint: "index your codebase as a graph your agents query instead of re-exploring it - find the code a task concerns, trace what a change breaks, read a file's API surface; also rides along in a Claude Code session (orientation at start, locators per prompt, blast radius after an edit); toggling applies immediately; off removes the tools and the hooks; enigma default: on",
+                hint: "index your codebase as a graph your agents query instead of re-exploring it - find the code a task concerns, trace what a change breaks, read a file's API surface; also rides along in a Claude Code session (orientation at start, blast radius after an edit); toggling applies immediately; off removes the tools and the hooks; enigma default: on",
                 read: () => conf.readConfig().config.codeGraph,
                 write: (value, scope) => setCodeGraph(value, scope),
             },

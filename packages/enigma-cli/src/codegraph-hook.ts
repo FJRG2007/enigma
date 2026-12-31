@@ -1,25 +1,17 @@
 /**
  * The code graph riding along in a session: the hook runtime behind `enigma __codegraph-hook`.
  *
- * Registering the MCP tools makes the graph AVAILABLE; these hooks make it ARRIVE. Four events,
+ * Registering the MCP tools makes the graph AVAILABLE; these hooks make it ARRIVE. Three events,
  * each answering a question the agent would otherwise spend tool calls rediscovering:
  *
  *   session-start  the repo's shape, once, so a new session does not start blind
- *   prompt         the nodes this task touches, as locators
  *   post-edit      what depends on the file just written - the blast radius, before it breaks
  *   stop           refresh the graph in the background when the turn changed code
  *
- * Two budget rules shape everything here, and both are the difference between help and noise:
- *
- * 1. PER-PROMPT INJECTION IS FULL-PRICE, EVERY TURN. The session-start block is written once and
- *    rides the prompt cache; a per-prompt block is fresh input on every single turn. So the prompt
- *    hook emits LOCATORS ONLY - never inlined source - and the agent pulls the span itself when a
- *    pointer looks right. Inlining there would spend thousands of tokens a turn to save a read
- *    that may never happen.
- * 2. A HOOK THAT FIRES ON EVERY PROMPT MUST STAY SILENT MOST OF THE TIME. A pack that is emitted
- *    regardless of whether it matches teaches the agent to ignore the channel. So: short prompts
- *    are skipped, a weak match is dropped, and a pointer already injected this session is never
- *    injected again.
+ * NOTHING HERE ANSWERS A PROMPT. The host holds the user's message until such a hook returns, and
+ * an answer means parsing the whole stored graph first: 2.7 s to 60 s on a large repository, on
+ * every message. Settings written by an older version still send `prompt`, so that event has to
+ * return at once rather than fail.
  *
  * A hook must never break the session it rides in: every path here fails soft and exits 0.
  */
@@ -31,43 +23,16 @@ import { basename, join, relative, resolve } from "node:path";
 import { readRepoKeyedFile, writeRepoKeyedFile } from "./repo-keyed-file";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 
-/** Prompts shorter than this ("ok", "continue", "fix it") carry nothing to retrieve on. */
-const MIN_PROMPT_CHARS = 12;
-
-/** Locators injected per prompt. Three is enough to point; more reads as a dump. */
-const PROMPT_HITS = 3;
-
-/**
- * Two floors, and a pack is injected when the top hit clears EITHER.
- *
- * They measure different evidence. `coverageStrong` is the share of the query matched in the
- * hit's NAME - precise, and the signal a wordy question relies on. `coverage` is the share matched
- * anywhere - broader, and what a question phrased in the codebase's own vocabulary scores on. A
- * single floor fails one shape or the other: measured on this repo, "where is drift between the
- * graph and the working tree detected" scores 0.32 broad but resolves perfectly, while "how are
- * guardrail rules loaded" scores 0.54 broad on a 0.21 name match. Conversational prompts
- * ("thanks, continue", "what about the weather") topped out at 0.19 on BOTH.
- *
- * Tuned on six probes against one repo, so treat them as a starting point rather than a result;
- * the chatter margin on the strong floor is the thinner of the two.
- */
-const STRONG_FLOOR = 0.25;
-const BROAD_FLOOR = 0.40;
-
-/** Pointers remembered per session, so a long session cannot grow its dedup list without bound. */
-const INJECTED_CAP = 60;
-
 /** Blast-radius dependents listed after an edit. Past this it stops being a warning and is a list. */
 const BLAST_CAP = 12;
 
 interface HookInput {
-    prompt?: string;
     cwd?: string;
     session_id?: string;
     tool_input?: { file_path?: string; };
 }
 
-interface SessionState { injected: string[]; dirty: boolean; }
+interface SessionState { dirty: boolean; }
 
 /**
  * The payload is read by the CALLER, synchronously, before any `await` - see cli.ts. An await lets
@@ -105,15 +70,15 @@ function stateFile(dir: string, sessionId: string): string {
 function readState(dir: string, sessionId: string): SessionState {
     try {
         const parsed = JSON.parse(readFileSync(stateFile(dir, sessionId), "utf8")) as Partial<SessionState>;
-        return { injected: Array.isArray(parsed.injected) ? parsed.injected : [], dirty: parsed.dirty === true };
-    } catch { return { injected: [], dirty: false }; }
+        return { dirty: parsed.dirty === true };
+    } catch { return { dirty: false }; }
 }
 
 function writeState(dir: string, sessionId: string, state: SessionState): void {
     try {
         mkdirSync(stateDir(), { recursive: true });
-        writeFileSync(stateFile(dir, sessionId), JSON.stringify({ injected: state.injected.slice(-INJECTED_CAP), dirty: state.dirty }));
-    } catch { /* best-effort: losing session state costs a duplicate injection, never correctness */ }
+        writeFileSync(stateFile(dir, sessionId), JSON.stringify(state));
+    } catch { /* best-effort: losing session state costs one skipped refresh, never correctness */ }
 }
 
 /** Schema version of the code-graph status snapshot; 2 introduced the per-repository map. */
@@ -200,20 +165,12 @@ async function sessionStart(dir: string): Promise<void> {
 }
 
 /**
- * Locators for the task in the prompt.
- *
- * Silence is the common case by design: a prompt too short to retrieve on, a match too weak to
- * trust, or a set of pointers this session has already been given all emit nothing. What survives
- * is small and new.
- */
-/**
  * The project covering `dir`, or null after starting a background index for it.
  *
- * The three hooks on a 10 s budget must never index inline. A cold index is seconds of work - 16 s
- * for this monorepo before the scan was scoped to what git owns, 3 s after - and the per-prompt
- * hook spends it between the user pressing enter and the model seeing the turn. It does not
- * degrade gracefully either: the host kills the hook at its timeout and discards the output, so
- * the cost is paid on EVERY prompt and buys nothing. Session start is the one hook that may index
+ * The post-edit and stop hooks must never index inline. A cold index is seconds of work - 16 s
+ * for this monorepo before the scan was scoped to what git owns, 3 s after - and it does
+ * not degrade gracefully: the host kills the hook at its timeout and discards the output, so
+ * the cost is paid on EVERY edit and buys nothing. Session start is the one hook that may index
  * inline (once per session, on a 20 s budget); the rest hand the work to a detached process and
  * stay silent until it lands.
  */
@@ -228,7 +185,7 @@ function coveringProject(cg: typeof import("./codegraph"), dir: string): string 
  * How long after a spawn another one for the same directory is treated as a duplicate.
  *
  * Without it the miss path is a storm: in a repo whose SessionStart index was killed at its budget
- * nothing ever covers `dir`, so every prompt and every edit starts another full scan and parse of
+ * nothing ever covers `dir`, so every edit starts another full scan and parse of
  * the same tree, and each one finishes in a read-modify-write of projects.json that can drop what
  * the others wrote. Skipping a refresh costs nothing in return - a query re-indexes on drift
  * before it answers.
@@ -258,7 +215,7 @@ function claimIndex(dir: string): boolean {
 /** Index `dir` without waiting for it. Best-effort: the next query refreshes anyway. */
 function backgroundIndex(cg: typeof import("./codegraph"), dir: string): void {
     // Inside enigma's own managed directory indexProject refuses by design, so the spawn is a
-    // process guaranteed to fail - once per prompt and once per edit for the whole session.
+    // process guaranteed to fail - once per edit for the whole session.
     if (cg.isManagedPath(dir) || !claimIndex(dir)) return;
     try {
         const child = spawn(process.execPath, [process.argv[1], "codegraph", "index", dir], { detached: true, stdio: "ignore", windowsHide: true });
@@ -269,37 +226,6 @@ function backgroundIndex(cg: typeof import("./codegraph"), dir: string): void {
         deprioritize(child);
         child.unref();
     } catch { /* nothing to do about it here, and a hook must never fail the turn */ }
-}
-
-async function prompt(input: HookInput, dir: string): Promise<void> {
-    const text = String(input.prompt ?? "").trim();
-    if (text.length < MIN_PROMPT_CHARS) return;
-    const q = await import("./codegraph-query");
-    const cg = await import("./codegraph");
-    const project = coveringProject(cg, dir);
-    if (!project) return;
-
-    // `refresh: false` for the same reason coveringProject never indexes inline: the default
-    // re-indexes the whole tree when the graph has drifted, which on a monorepo is longer than the
-    // whole hook budget, so the host kills the hook and discards the output - the cost is paid on
-    // every prompt that follows an edit and buys nothing. The Stop hook re-indexes in the
-    // background after any turn that wrote a file, so a drifted graph is already being repaired.
-    const answer = q.codeGraphAsk(text, { project, refresh: false, limit: PROMPT_HITS * 2 });
-    if (!answer || !answer.hits.length) return;
-    // A lexical answer whose top hit barely overlaps the question is a coincidence, not a lead.
-    // A structural answer ("who calls X") came from edges, so it needs no lexical gate.
-    if (answer.mode === "lexical" && (answer.coverageStrong ?? 0) < STRONG_FLOOR && (answer.coverage ?? 0) < BROAD_FLOOR) return;
-
-    const state = readState(dir, input.session_id ?? "default");
-    const seen = new Set(state.injected);
-    const pointer = (h: { path: string; line: number; }): string => `${h.path}:${h.line}`;
-    const fresh = answer.hits.filter((h) => !seen.has(pointer(h))).slice(0, PROMPT_HITS);
-    if (!fresh.length) return;
-
-    const lines = fresh.map((h) => `  - ${h.name} (${h.symbolKind}) ${h.path}:${h.line}-${h.endLine}`);
-    emit("UserPromptSubmit", `[enigma] Code graph - nodes this task touches (locators; read or ask for the source as needed):\n${lines.join("\n")}`);
-    state.injected = [...state.injected, ...fresh.map(pointer)];
-    writeState(dir, input.session_id ?? "default", state);
 }
 
 /**
@@ -317,9 +243,7 @@ async function postEdit(input: HookInput, dir: string): Promise<void> {
     const project = coveringProject(cg, dir);
     if (!project) return;
 
-    const state = readState(dir, input.session_id ?? "default");
-    state.dirty = true;
-    writeState(dir, input.session_id ?? "default", state);
+    writeState(dir, input.session_id ?? "default", { dirty: true });
 
     const rel = relative(dir, resolve(file)).split("\\").join("/");
     if (!rel || rel.startsWith("..")) return;
@@ -341,9 +265,8 @@ async function postEdit(input: HookInput, dir: string): Promise<void> {
  */
 async function stop(input: HookInput, dir: string): Promise<void> {
     const sessionId = input.session_id ?? "default";
-    const state = readState(dir, sessionId);
-    if (!state.dirty) return;
-    writeState(dir, sessionId, { ...state, dirty: false });
+    if (!readState(dir, sessionId).dirty) return;
+    writeState(dir, sessionId, { dirty: false });
     const cg = await import("./codegraph");
     try {
         const q = await import("./codegraph-query");
@@ -368,7 +291,6 @@ export async function runCodeGraphHook(event: string, payload: string): Promise<
         const dir = projectDir(input);
         if (!existsSync(dir)) return 0;
         if (event === "session-start") await sessionStart(dir);
-        else if (event === "prompt") await prompt(input, dir);
         else if (event === "post-edit") await postEdit(input, dir);
         else if (event === "stop") await stop(input, dir);
     } catch { /* never break the session */ }

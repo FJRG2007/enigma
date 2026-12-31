@@ -6,6 +6,8 @@ Every entry keeps the measurement the diagnosis rests on, so a later change can 
 
 | Bug | Symptom it caused | State |
 | --- | --- | --- |
+| [The gate daemon rereads its whole history](gate-daemon-rereads-its-history.md) | While a gate run was being driven, the daemon read about 570 MB/s and kept a core busy, so every agent on the machine lagged | Fixed |
+| [A prompt hook holds every message](prompt-hook-holds-every-message.md) | Each message to Claude Code waited 2.7 s to 25 s before the model saw it, longest in large repositories | Fixed |
 | [Hooks fail while npm replaces enigma](hooks-fail-while-npm-updates.md) | `Cannot find module .../enigma-cli/bin/enigma.mjs` from the hooks of every open session around an `enigma update` | Fixed |
 | [Estimated Claude cost used the prices of older models](usage-cost-with-old-model-prices.md) | The Usage view overpriced Opus 5.5/5.6 and Sonnet 5.x and showed no cost for Fable 5.2 | Fixed |
 | [Codex on Windows asks for approvals although the bypass is on](codex-windows-sandbox-prompt-undoes-bypass.md) | The first session in a folder ran in the workspace sandbox with approvals, despite full access in `config.toml` | Fixed |

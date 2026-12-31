@@ -32,7 +32,7 @@ const HOOK_COMMAND = `enigma ${HOOK_MARKER}`;
  * Markers of the four entries this one replaces, removed on every reconcile.
  *
  * The code graph's marker carries its event argument because all four of its entries share a
- * command name - matching on the bare name would delete its SessionStart, UserPromptSubmit and Stop
+ * command name - matching on the bare name would delete its SessionStart and Stop
  * entries too, which are separate events and still spawn separately because they have to.
  *
  * Auto-lint is matched by its RUNNER PATH (`lint-hook.mjs`), which is how lint.ts identified its

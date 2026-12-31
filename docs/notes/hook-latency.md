@@ -54,6 +54,9 @@ exclusions), so a hook's cost is dominated by how many processes it starts, not 
 | `enigma __codegraph-hook prompt` | 1.6-6.4 s | every prompt |
 | `enigma __post-edit-hook` | 0.3-5.9 s | every edit |
 
+The code graph's prompt entry no longer exists
+(`docs/bugs/prompt-hook-holds-every-message.md`).
+
 Both Warp entries only send a status notification, and each spends its time on `bash` plus
 two or three `jq` spawns. Neither declares a `timeout`, so they fall back to Claude Code's
 default and a spike over it surfaces as the timeout message. They were removed from that

@@ -717,9 +717,8 @@ export function ensureProjectForCwd(dir?: string): string {
  * WITHOUT the indexing.
  *
  * For every caller on a clock. A cold index is seconds of work (16 s for this monorepo before the
- * scan was scoped, 3 s after), and a hook that runs it inline spends that between the user
- * pressing enter and the model seeing the turn - which is exactly how the per-prompt hook came to
- * blow past its 10 s budget and have its output discarded, on every prompt, in an unindexed repo.
+ * scan was scoped, 3 s after), and a hook that runs it inline blows past its budget and has its
+ * output discarded, every time it fires in an unindexed repo.
  */
 export function findProjectForCwd(dir?: string): string | null {
     return covering(listProjects(), resolve(dir || process.cwd()))?.id ?? null;

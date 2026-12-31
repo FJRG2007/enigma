@@ -1389,7 +1389,7 @@ export async function installSkills(opts: InstallOptions, interactive: boolean, 
     // (default on). Same side-effect shape as the lint hook; skipped on a dry run.
     const applyGuardrailsConfig = (): void => { if (wires("post-edit") && !skipped("guardrails")) applyGuardrailsWiring(); };
 
-    // Code graph: re-assert the session hooks (orientation, per-prompt locators, blast radius,
+    // Code graph: re-assert the session hooks (orientation, blast radius,
     // end-of-turn re-index) to match the toggle. Same side-effect shape as the guardrails hook.
     const applyCodeGraphConfig = (): void => { if (wires("post-edit") && !skipped("code-graph")) applyCodeGraphWiring(); };
 
