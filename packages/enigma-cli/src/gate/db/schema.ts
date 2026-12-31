@@ -68,6 +68,17 @@ CREATE TABLE IF NOT EXISTS intent_cache (
 `;
 
 /**
+ * Indexes for the reads the daemon repeats. A driving client asks for the active run four times a
+ * second, and each answer reads the run's steps plus the rounds of every step: unindexed, one
+ * answer scans both tables several times, and a few months of history kept a whole core busy.
+ */
+export const indexSQL = `
+CREATE INDEX IF NOT EXISTS idx_runs_repo_created ON runs(repo_id, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_step_results_run_order ON step_results(run_id, step_order);
+CREATE INDEX IF NOT EXISTS idx_step_rounds_step_round ON step_rounds(step_result_id, round);
+`;
+
+/**
  * Additive schema changes applied to databases created before the referenced
  * columns existed. Each statement is idempotent because its error is tolerated
  * (duplicate column name) when the column already exists.

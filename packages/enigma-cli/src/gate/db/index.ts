@@ -9,7 +9,7 @@
  */
 
 import { Database as BunSqlite } from "bun:sqlite";
-import { schemaSQL, migrationStatements } from "./schema";
+import { indexSQL, schemaSQL, migrationStatements } from "./schema";
 
 /** Reports whether `err` is SQLite's "duplicate column name" error. */
 function isDuplicateColumnErr(err: unknown): boolean {
@@ -36,6 +36,7 @@ export class Database {
                 if (!isDuplicateColumnErr(err)) throw err;
             }
         }
+        this.sql.exec(indexSQL);
     }
 
     /** Closes the database connection. */

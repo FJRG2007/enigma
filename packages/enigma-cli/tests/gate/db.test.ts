@@ -58,6 +58,26 @@ test("schema applies and repo/run/step CRUD round-trips", () => {
     db.close();
 });
 
+test("the reads a driving client repeats use an index, on databases created before it too", () => {
+    const path = join(DIR, `${newId()}.sqlite`);
+    const old = new Database(path);
+    for (const name of ["idx_runs_repo_created", "idx_step_results_run_order", "idx_step_rounds_step_round"]) old.sql.exec(`DROP INDEX ${name}`);
+    old.close();
+
+    const db = new Database(path);
+    const plan = (sql: string): string => db.sql.query(`EXPLAIN QUERY PLAN ${sql}`).values("x").map(row => String(row[3])).join("; ");
+    for (const sql of [
+        "SELECT * FROM runs WHERE repo_id = ? AND status IN ('pending', 'running') ORDER BY created_at DESC, id DESC LIMIT 1",
+        "SELECT * FROM step_results WHERE run_id = ? ORDER BY step_order",
+        "SELECT * FROM step_rounds WHERE step_result_id = ? ORDER BY round"
+    ]) {
+        // A scan reads the whole history on every poll; a temp b-tree means the order is not covered.
+        expect(plan(sql)).toContain("USING INDEX idx_");
+        expect(plan(sql)).not.toContain("TEMP B-TREE");
+    }
+    db.close();
+});
+
 test("recoverStaleRuns fails in-flight runs and clears the awaiting-agent marker", () => {
     const db = freshDB();
     const repo = insertRepoWithIDAndFork(db, newId(), "/work/repo2", "git@github.com:o/r.git", "", "main");
